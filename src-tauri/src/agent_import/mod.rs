@@ -1,6 +1,8 @@
 //! 一键导入: the conversations, skills and MCP servers of the other coding
-//! agents on this machine (Claude Code, Codex, opencode, zcode, omp, DSH),
-//! listed in one scan and imported in one go. Their own folders are only read.
+//! agents on this machine (Claude Code, Codex, opencode, zcode, omp, DSH;
+//! Antigravity's skills and MCP servers only: its conversations are kept in
+//! a format of its own), listed in one scan and imported in one go. Their own
+//! folders are only read.
 //!
 //! - Conversations: Claude Code and Codex ones become a cleaned copy in the
 //!   engine's own format (native_import) and continue on that engine.

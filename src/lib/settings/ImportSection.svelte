@@ -1,6 +1,7 @@
 <script lang="ts">
 	// Settings → 导入: one scan over the other coding agents on this machine
-	// (Claude Code, Codex, opencode, zcode, omp, DSH), a checklist of what they
+	// (Claude Code, Codex, opencode, zcode, omp, DSH; Antigravity's skills and
+	// MCP servers), a checklist of what they
 	// have, and one button that brings the picked items over. Conversations a
 	// tool has but this version cannot read are listed where the tool can name
 	// them (DSH), each with why, and summed up per tool below the list. Conversations

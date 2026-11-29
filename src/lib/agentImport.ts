@@ -15,7 +15,7 @@ import type {
 	ImportUnreadable
 } from './protocol';
 
-export const SOURCES: ImportSource[] = ['claude', 'codex', 'opencode', 'zcode', 'omp', 'dsh'];
+export const SOURCES: ImportSource[] = ['claude', 'codex', 'opencode', 'zcode', 'omp', 'dsh', 'antigravity'];
 
 export const SOURCE_LABELS: Record<ImportSource, string> = {
 	claude: 'Claude Code',
@@ -23,7 +23,8 @@ export const SOURCE_LABELS: Record<ImportSource, string> = {
 	opencode: 'opencode',
 	zcode: 'zcode',
 	omp: 'omp',
-	dsh: 'DeepSeek Harness (DSH)'
+	dsh: 'DeepSeek Harness (DSH)',
+	antigravity: 'Antigravity'
 };
 
 export const sessionKey = (s: ImportSession) => `session:${s.source}:${s.id}`;

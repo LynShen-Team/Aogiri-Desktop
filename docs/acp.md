@@ -4,7 +4,9 @@ The desktop can drive any agent CLI that speaks the
 [Agent Client Protocol](https://agentclientprotocol.com) (JSON-RPC 2.0 over
 stdio, protocol v1) as a fourth engine backend, next to the native `lynshen`,
 `codex` and `claude` adapters. OpenCode (`opencode acp`) is a preset: Settings
-offers it in one click. Other agents (e.g. `gemini --experimental-acp`) can be
+offers it in one click. A daemon with built-in agents (`acp_presets`) also
+starts OpenCode, oh-my-pi, Pi and Antigravity (`agy acp`, on the user's own
+Google sign-in, never the LynShen gateway) by id. Other agents (e.g. `gemini --experimental-acp`) can be
 registered by hand.
 
 ## Where the pieces live
