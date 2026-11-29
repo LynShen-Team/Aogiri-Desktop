@@ -102,6 +102,15 @@ const EDITORS: &[Editor] = &[
         "Resources/app/bin/windsurf",
         &["windsurf"],
     ),
+    // Google's Antigravity IDE (the VS Code-based one; the Antigravity 2
+    // app has no `antigravity` tool in its bundle and is left out).
+    code(
+        "antigravity",
+        "Antigravity",
+        &["Antigravity"],
+        "Resources/app/bin/antigravity",
+        &["antigravity"],
+    ),
     code(
         "vscodium",
         "VSCodium",

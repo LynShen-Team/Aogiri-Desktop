@@ -5,7 +5,9 @@
 //! Read from Claude Code's `~/.claude.json` (`mcpServers`, also per project)
 //! and its plugins' `.mcp.json`; Codex's `config.toml` (`[mcp_servers.*]`)
 //! and its enabled plugins; opencode's `opencode.json(c)` (`mcp`); zcode's
-//! config and plugins; omp's `~/.omp/agent/mcp.json`. A server LynShen could
+//! config and plugins; omp's `~/.omp/agent/mcp.json`; Antigravity's
+//! `~/.gemini/config/mcp_config.json` (the older
+//! `~/.gemini/antigravity/mcp_config.json` too). A server LynShen could
 //! not start as written is left out: an SSE endpoint, a command relative to
 //! the tool's own folder, a `${…}` placeholder only its app fills in, or a
 //! program inside an app bundle (ChatGPT's node_repl and cua_repl talk to
@@ -88,7 +90,8 @@ fn standard(v: &Value) -> Raw {
         command,
         args,
         env: string_map(&v["env"]),
-        url: text(&v["url"]),
+        // Antigravity names a remote server's address `serverUrl`.
+        url: text(&v["url"]).or_else(|| text(&v["serverUrl"])),
         headers: string_map(&v["headers"]),
         disabled: v["disabled"] == json!(true) || v["enabled"] == json!(false),
         timeout_s: millis(&v["timeout"]).or_else(|| millis(&v["timeoutMs"])),
@@ -324,6 +327,15 @@ pub fn scan(roots: &Roots) -> Vec<Found> {
         }
     }
 
+    // Antigravity 2's shared file first: a server in both is offered once, as set there.
+    let gemini = roots.home.join(".gemini");
+    for file in [gemini.join("config").join("mcp_config.json"), gemini.join("antigravity").join("mcp_config.json")] {
+        let v = read_jsonc(&file);
+        for (name, s) in v["mcpServers"].as_object().into_iter().flatten() {
+            all.push(("antigravity", String::new(), name.clone(), standard(s), None));
+        }
+    }
+
     for plugin in plugins(roots) {
         let v = read_jsonc(&plugin.dir.join(".mcp.json"));
         for (name, s) in server_map(&v).into_iter().flatten() {
@@ -354,7 +366,7 @@ pub fn scan(roots: &Roots) -> Vec<Found> {
             entry,
         });
     }
-    let rank = |s: &str| ["claude", "codex", "opencode", "zcode", "omp"].iter().position(|x| *x == s);
+    let rank = |s: &str| ["claude", "codex", "opencode", "zcode", "omp", "antigravity"].iter().position(|x| *x == s);
     out.sort_by(|a, b| (rank(&a.source), &a.from, &a.name).cmp(&(rank(&b.source), &b.from, &b.name)));
     out
 }
@@ -411,6 +423,18 @@ mod tests {
             &roots.omp_agent().join("mcp.json"),
             &json!({"mcpServers": {"gh": {"command": "gh-mcp"}}, "disabledServers": ["gh"]}).to_string(),
         );
+        testutil::write(
+            &roots.home.join(".gemini/config/mcp_config.json"),
+            &json!({"mcpServers": {
+                "linear": {"serverUrl": "https://mcp.linear.app/mcp", "headers": {"Authorization": "Bearer y"}},
+                "pg": {"command": "npx", "args": ["-y", "pg-mcp"], "env": {"DB": "x"}, "disabled": true}
+            }})
+            .to_string(),
+        );
+        testutil::write(
+            &roots.home.join(".gemini/antigravity/mcp_config.json"),
+            &json!({"mcpServers": {"pg": {"command": "old-pg"}, "legacy": {"command": "legacy-mcp"}}}).to_string(),
+        );
         testutil::write(&roots.lynshen.join("config.json"), &json!({"mcp_servers": [{"name": "files"}]}).to_string());
 
         let found = scan(&roots);
@@ -431,6 +455,9 @@ mod tests {
                 ("opencode", "web"),
                 ("zcode", "android"),
                 ("omp", "gh"),
+                ("antigravity", "legacy"),
+                ("antigravity", "linear"),
+                ("antigravity", "pg"),
             ],
             "SSE, unfilled placeholders, folder-relative commands and app internals are left out; a name set again for a project is offered once"
         );
@@ -458,6 +485,12 @@ mod tests {
         assert_eq!(android.entry["args"], json!([format!("{}/dist/server.js", plugin.display())]));
         assert_eq!(by("omp", "gh").entry["enabled"], false);
         assert_eq!(by("codex", "notion").from, "notion");
+        let linear = by("antigravity", "linear");
+        assert_eq!((linear.transport, linear.url.as_deref()), ("http", Some("https://mcp.linear.app/mcp")));
+        assert_eq!(linear.entry["headers"], json!({"Authorization": "Bearer y"}));
+        // The shared file wins over the older one.
+        let pg = &by("antigravity", "pg").entry;
+        assert_eq!((pg["command"].as_str(), pg["enabled"].clone()), (Some("npx"), json!(false)));
     }
 
     #[test]

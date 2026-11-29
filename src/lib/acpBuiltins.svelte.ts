@@ -1,5 +1,5 @@
 // The built-in ACP agents of the daemon this page talks to (`acp_presets`):
-// OpenCode, oh-my-pi and Pi, which the daemon finds, checks and starts by id,
+// OpenCode, oh-my-pi, Pi and Antigravity, which the daemon finds, checks and starts by id,
 // so no client ever names their command. Shared by the agent pickers and
 // Settings → 外部智能体. A daemon without the feature has none, and the
 // registered agents (acp_registry.rs) are offered as before.

@@ -3,7 +3,7 @@
 	// Protocol agents the desktop may launch (id, name, command, args, env).
 	// The registry itself is owned and validated by the Rust side
 	// (acp_registry.rs) — this UI only reads it and submits whole entries.
-	// Above it, the daemon's built-in agents (OpenCode, oh-my-pi, Pi;
+	// Above it, the daemon's built-in agents (OpenCode, oh-my-pi, Pi, Antigravity;
 	// `acp_presets`): what each can do, whether it is installed, and how to
 	// install it. An older daemon has none: the registry's one-click presets
 	// (OpenCode) are offered instead.
@@ -223,6 +223,9 @@
 					</span>
 					{#if a.status === 'ready' && a.path}
 						<span class="acmd" title={a.path}>{a.path}</span>
+					{/if}
+					{#if a.id === 'agy'}
+						<span class="ahint">{t('settings.acp.agyNote')}</span>
 					{/if}
 					{#if a.status !== 'ready' && a.install}
 						<div class="install">

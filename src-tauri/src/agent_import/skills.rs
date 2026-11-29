@@ -99,6 +99,12 @@ pub fn scan(roots: &Roots) -> Vec<Found> {
         ("opencode", roots.config_home.join("opencode").join("skill"), None),
         ("zcode", roots.home.join(".zcode").join("skills"), None),
         ("omp", roots.omp_agent().join("skills"), None),
+        // Antigravity: the folder its app, IDE and CLI share, then the IDE's
+        // and the CLI's own, then the one it shares with Gemini CLI.
+        ("antigravity", roots.home.join(".gemini").join("config").join("skills"), None),
+        ("antigravity", roots.home.join(".gemini").join("antigravity").join("skills"), None),
+        ("antigravity", roots.home.join(".gemini").join("antigravity-cli").join("skills"), None),
+        ("antigravity", roots.home.join(".gemini").join("skills"), None),
     ];
     places.extend(plugins(roots).into_iter().map(|p| (p.source, p.dir.join("skills"), Some(p.name))));
     let installed = installed_names(roots);
@@ -200,13 +206,20 @@ mod tests {
         skill(&cache.join("0.1.10/skills/docx"), "docx", "new");
         // LynShen already has one by that name.
         skill(&roots.home.join(".agents/skills/inner"), "inner-skill", "mine");
+        // Antigravity's shared folder.
+        skill(&roots.home.join(".gemini/config/skills/deploy"), "deploy", "Ship it");
 
         let found = scan(&roots);
         let names: Vec<(&str, &str, Option<&str>, bool)> =
             found.iter().map(|s| (s.source.as_str(), s.name.as_str(), s.plugin.as_deref(), s.present)).collect();
         assert_eq!(
             names,
-            [("claude", "review", None, false), ("codex", "inner-skill", None, true), ("zcode", "docx", Some("docs"), false)]
+            [
+                ("claude", "review", None, false),
+                ("codex", "inner-skill", None, true),
+                ("antigravity", "deploy", None, false),
+                ("zcode", "docx", Some("docs"), false)
+            ]
         );
         assert_eq!(found[0].description, "Review code");
 

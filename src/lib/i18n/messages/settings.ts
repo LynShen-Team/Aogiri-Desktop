@@ -105,7 +105,7 @@ const settings = {
 		},
 		import: {
 			title: '从其他工具导入',
-			intro: '把本机 Claude Code、Codex、opencode、zcode、omp、DSH（DeepSeek Harness）里的会话、技能和 MCP 服务器导入 Aogiri。原工具的文件不会改动。',
+			intro: '把本机 Claude Code、Codex、opencode、zcode、omp、DSH（DeepSeek Harness）里的会话、技能和 MCP 服务器导入 Aogiri，Antigravity 的技能和 MCP 服务器也可以导入。原工具的文件不会改动。',
 			scan: '扫描',
 			rescan: '重新扫描',
 			scanning: '正在扫描…',
@@ -1131,7 +1131,7 @@ const settings = {
 			opencodeV2: 'OpenCode {version} 暂不支持，请安装 1.x',
 			builtins: '内置智能体',
 			builtinsHint: 'LynShen 直接启动的 ACP 智能体，按名字选用，不用注册命令。先在这台电脑上安装。',
-			builtinsOld: '本机的 LynShen CLI 版本较旧，还没有内置智能体。更新 LynShen CLI 后，OpenCode、oh-my-pi 和 Pi 会列在这里。',
+			builtinsOld: '本机的 LynShen CLI 版本较旧，还没有内置智能体。更新 LynShen CLI 后，OpenCode、oh-my-pi、Pi 和 Antigravity 会列在这里。',
 			notInstalled: '未安装',
 			tooOld: '版本过低，需要 {min} 或以上',
 			needsBelow: '版本不支持，需要低于 {below}',
@@ -1141,6 +1141,7 @@ const settings = {
 			capGateway: '可用 LynShen 网关',
 			capTui: '有 TUI',
 			piNote: 'Pi 运行工具前不会询问，只能在全自动模式下使用。',
+			agyNote: '用你自己的 Google 账号和额度，不走 LynShen 网关。第一次用前在终端运行 agy acp --login 登录。',
 			registered: '自己注册的智能体'
 		},
 		help: {
@@ -1573,7 +1574,7 @@ const settings = {
 		},
 		import: {
 			title: 'Import from other tools',
-			intro: 'Bring conversations, skills and MCP servers over from Claude Code, Codex, opencode, zcode, omp and DSH (DeepSeek Harness) on this computer. Their files are left as they are.',
+			intro: 'Bring conversations, skills and MCP servers over from Claude Code, Codex, opencode, zcode, omp and DSH (DeepSeek Harness) on this computer, and skills and MCP servers from Antigravity. Their files are left as they are.',
 			scan: 'Scan',
 			rescan: 'Scan again',
 			scanning: 'Scanning…',
@@ -2594,7 +2595,7 @@ const settings = {
 			opencodeV2: 'OpenCode {version} is not supported; install 1.x',
 			builtins: 'Built-in agents',
 			builtinsHint: 'ACP agents LynShen starts itself, picked by name with no command to register. Install them on this computer first.',
-			builtinsOld: 'The LynShen CLI on this computer is too old for built-in agents. Update the LynShen CLI, and OpenCode, oh-my-pi and Pi show here.',
+			builtinsOld: 'The LynShen CLI on this computer is too old for built-in agents. Update the LynShen CLI, and OpenCode, oh-my-pi, Pi and Antigravity show here.',
 			notInstalled: 'Not installed',
 			tooOld: 'Too old; needs {min} or later',
 			needsBelow: 'Version not supported; needs one below {below}',
@@ -2604,6 +2605,7 @@ const settings = {
 			capGateway: 'Can use the LynShen gateway',
 			capTui: 'Has a TUI',
 			piNote: 'Pi runs tools without asking, so it runs in full auto only.',
+			agyNote: 'Runs on your own Google account and quota, not the LynShen gateway. Sign in once in a terminal with agy acp --login.',
 			registered: 'Your own agents'
 		},
 		help: {

@@ -196,7 +196,7 @@ export function acpPresetAdd(id: string): Promise<AcpAgent[]> {
 }
 
 /** A built-in ACP agent the daemon starts by id (`acp_presets`, a daemon
- *  with that feature): OpenCode, oh-my-pi, Pi. Not the registry's one-click
+ *  with that feature): OpenCode, oh-my-pi, Pi, Antigravity. Not the registry's one-click
  *  presets above, which register a command line. */
 export interface AcpBuiltin {
 	id: string;
@@ -363,7 +363,8 @@ export function recordOpencodeCopy(from: string, to: string): Promise<void> {
 
 // 一键导入: what the other coding agents on this machine have — conversations
 // in every folder, skills and MCP servers (src-tauri/src/agent_import).
-export type ImportSource = 'claude' | 'codex' | 'opencode' | 'zcode' | 'omp' | 'dsh';
+/** `antigravity`: skills and MCP servers only (its conversations are not readable). */
+export type ImportSource = 'claude' | 'codex' | 'opencode' | 'zcode' | 'omp' | 'dsh' | 'antigravity';
 export interface ImportSession {
 	source: ImportSource;
 	id: string;
