@@ -1,11 +1,12 @@
 // cyber-egg.spec.md CE-UI-2: why today's pack can't be opened, with the user's own numbers. The draw page shows the
 // pack dimmed beside the one reason and its one fix; the first that applies wins.
-import type { EggCampaign, EggMe } from './api';
+import type { EggCampaign, EggCheck, EggMe } from './api';
 
 export type EggBlock =
 	| { kind: 'banned' | 'paused' | 'review' | 'refused' | 'linked' | 'low_balance' | 'ended' | 'pool' }
-	/** CE-E1: the paid balance (or a plan) the round asks for, and how much is missing. */
-	| { kind: 'funds'; min_fen: number; short_fen: number; plan: string | null }
+	/** CE-E1, CE-E1a: the paid balance (or a plan) the round asks for, the one top-up that meets it, and each condition
+	 *  missed with its own numbers. */
+	| { kind: 'funds'; min_fen: number; short_fen: number; plan: string | null; missed: FundsMissed }
 	/** CE-E2: the account becomes old enough on `at` (ms). */
 	| { kind: 'age'; days: number; at: number | null };
 
@@ -25,7 +26,7 @@ export function eggBlock(me: EggMe): EggBlock | null {
 	const funds = me.checks.find((x) => x.key === 'funds' && !x.ok);
 	if (funds) {
 		const min = funds.min_balance_fen ?? 0;
-		return { kind: 'funds', min_fen: min, short_fen: Math.max(0, min - (funds.balance_fen ?? 0)), plan: funds.min_plan ?? null };
+		return { kind: 'funds', min_fen: min, short_fen: fundsShortFen(funds), plan: funds.min_plan ?? null, missed: fundsMissed(funds) };
 	}
 	const age = me.checks.find((x) => x.key === 'account_age' && !x.ok);
 	if (age) return { kind: 'age', days: age.min_account_days ?? 0, at: age.eligible_at ?? null };
@@ -57,6 +58,37 @@ export function extraChance(me: EggMe): EggExtraChance {
 	if (c.state !== 'running') return { kind: 'stopped', n, state: c.state };
 	if (poolDry(c)) return { kind: 'dry', n, lastDay: c.day.index >= c.day.count };
 	return { kind: 'open', n };
+}
+
+/** CE-E1a: the funds conditions a user misses; both null when the gateway is older than B6 (it gives neither). */
+export interface FundsMissed {
+	/** The wallet balance must stay at the minimum: what it is, and what it misses. */
+	balance: { now_fen: number; short_fen: number } | null;
+	/** What the user topped up themself must reach the minimum: what it is, and what it misses. */
+	own: { own_fen: number; short_fen: number } | null;
+}
+
+export function fundsMissed(check: EggCheck | undefined): FundsMissed {
+	if (!check || check.ok) return { balance: null, own: null };
+	return {
+		balance:
+			check.balance_ok === false
+				? { now_fen: check.balance_fen ?? 0, short_fen: Math.max(1, check.balance_short_fen ?? 1) }
+				: null,
+		own:
+			check.own_topup_ok === false
+				? { own_fen: check.own_topup_fen ?? 0, short_fen: Math.max(1, check.own_topup_short_fen ?? 1) }
+				: null
+	};
+}
+
+/** CE-E1a: the one top-up that meets the funds rule; never 0 while it is missed (an older gateway rounds the balance,
+ *  so ¥19.996 used to come out as 「还差 ¥0.00」). */
+export function fundsShortFen(check: EggCheck | undefined): number {
+	if (!check || check.ok) return 0;
+	if (check.short_fen !== undefined) return Math.max(1, check.short_fen);
+	const have = Math.min(check.balance_fen ?? 0, check.own_topup_fen ?? check.balance_fen ?? 0);
+	return Math.max(1, (check.min_balance_fen ?? 0) - have);
 }
 
 /** Fen as yuan for a sentence: 2000 → "20", 1250 → "12.50". */

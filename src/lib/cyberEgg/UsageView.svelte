@@ -11,7 +11,7 @@
 	import Switch from '$lib/ui/Switch.svelte';
 	import type { EggKey, EggMe } from './api';
 	import { egg } from './store.svelte';
-	import { yuan } from './eligibility';
+	import { fundsMissed, fundsShortFen, yuan } from './eligibility';
 	import TodayCard from './info/TodayCard.svelte';
 	import KeyCard from './info/KeyCard.svelte';
 	import RotateDialog from './info/RotateDialog.svelte';
@@ -36,7 +36,8 @@
 	const DAY = 86_400_000;
 	const key = $derived(me.key);
 	const funds = $derived(me.checks.find((check) => check.key === 'funds'));
-	const short = $derived(Math.max(0, (funds?.min_balance_fen ?? 0) - (funds?.balance_fen ?? 0)));
+	const short = $derived(fundsShortFen(funds));
+	const missed = $derived(fundsMissed(funds));
 	const left = $derived(todayTokens(me).left);
 	const first = $derived(todayDraws(me)[0]);
 	/** Today's calls (CE-API-1 `usage`, newest first): those since today's tokens began. */
@@ -61,7 +62,16 @@
 	<!-- CE-E4, CE-K4: why calls are stopped right now, and the one fix. -->
 	{#if me.blocked}
 		<div class="stopped" role="status">
-			<p>{t('eggInfo.usage.blocked', { balance: yuan(funds?.balance_fen ?? 0), min: yuan(funds?.min_balance_fen ?? 0) })}</p>
+			{#if missed.balance || missed.own}
+				<!-- CE-E1a: each missed condition with its own numbers. -->
+				<div>
+					<p>{t('eggInfo.usage.blockedShort')}</p>
+					{#if missed.balance}<p>{t('egg.block.fundsBalance', { min: yuan(funds?.min_balance_fen ?? 0), now: yuan(missed.balance.now_fen), short: yuan(missed.balance.short_fen) })}</p>{/if}
+					{#if missed.own}<p>{t('egg.block.fundsOwn', { min: yuan(funds?.min_balance_fen ?? 0), own: yuan(missed.own.own_fen), short: yuan(missed.own.short_fen) })}</p>{/if}
+				</div>
+			{:else}
+				<p>{t('eggInfo.usage.blocked', { balance: yuan(funds?.balance_fen ?? 0), min: yuan(funds?.min_balance_fen ?? 0) })}</p>
+			{/if}
 			{#if onTopUp}<Button size="sm" variant="primary" onclick={onTopUp}>{t('eggInfo.usage.topUp', { amount: yuan(short) })}</Button>{/if}
 		</div>
 	{:else if key?.suspended === 'leak'}

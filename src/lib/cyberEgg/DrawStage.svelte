@@ -68,10 +68,22 @@
 	const block = $derived(bonus ? null : eggBlock(me));
 	const blockText = $derived.by(() => {
 		if (!block) return '';
-		if (block.kind === 'funds')
+		if (block.kind === 'funds') {
+			// CE-E1a: each missed condition with its own numbers (an older gateway gives one line).
+			const { balance, own } = block.missed;
+			if (balance || own) {
+				const min = yuan(block.min_fen);
+				const lines = [
+					...(balance ? [t('egg.block.fundsBalance', { min, now: yuan(balance.now_fen), short: yuan(balance.short_fen) })] : []),
+					...(own ? [t('egg.block.fundsOwn', { min, own: yuan(own.own_fen), short: yuan(own.short_fen) })] : []),
+					...(block.plan ? [t('egg.block.fundsOrPlan', { plan: block.plan })] : [])
+				];
+				return lines.join(' ');
+			}
 			return block.plan
 				? t('egg.block.fundsPlan', { min: yuan(block.min_fen), short: yuan(block.short_fen), plan: block.plan })
 				: t('egg.block.funds', { min: yuan(block.min_fen), short: yuan(block.short_fen) });
+		}
 		if (block.kind === 'age')
 			return block.at ? t('egg.block.ageOn', { days: block.days, date: new Date(block.at).toLocaleDateString() }) : t('egg.block.age', { days: block.days });
 		return t(`egg.block.${block.kind}`);

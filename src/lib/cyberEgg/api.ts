@@ -37,6 +37,15 @@ export interface EggCheck {
 	ok: boolean;
 	balance_fen?: number;
 	min_balance_fen?: number;
+	/** CE-E1: what the user topped up themself (only that counts toward the minimum). */
+	own_topup_fen?: number;
+	/** CE-E1a (gateway B6): each condition apart, what it misses (fen, rounded up, never 0 when missed), and the one
+	 *  top-up that meets both. Absent from an older gateway. */
+	balance_ok?: boolean;
+	balance_short_fen?: number;
+	own_topup_ok?: boolean;
+	own_topup_short_fen?: number;
+	short_fen?: number;
 	/** A plan that counts instead of the balance (null: none does), and the user's own. */
 	min_plan?: string | null;
 	plan?: string | null;

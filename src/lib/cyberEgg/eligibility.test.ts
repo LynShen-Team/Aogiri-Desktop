@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { EggMe } from './api';
-import { eggBlock, extraChance, yuan } from './eligibility';
+import { eggBlock, extraChance, fundsMissed, fundsShortFen, yuan } from './eligibility';
 
 const base = (over: Partial<EggMe> = {}): EggMe =>
 	({
@@ -33,7 +33,7 @@ describe('why a pack cannot be opened', () => {
 	});
 	it('says what is missing of the balance, as the live gateway answers for a new account', () => {
 		const me = base({ checks: [{ key: 'funds', ok: false, balance_fen: 0, min_balance_fen: 2000, min_plan: 'Sprout' }, { key: 'account_age', ok: true }, { key: 'one_per_person', ok: true }] });
-		expect(eggBlock(me)).toEqual({ kind: 'funds', min_fen: 2000, short_fen: 2000, plan: 'Sprout' });
+		expect(eggBlock(me)).toEqual({ kind: 'funds', min_fen: 2000, short_fen: 2000, plan: 'Sprout', missed: { balance: null, own: null } });
 	});
 	it('puts holds and the pool before the requirements', () => {
 		expect(eggBlock(base({ membership: 'review' }))?.kind).toBe('review');
@@ -76,5 +76,26 @@ describe('whether an extra chance can open a pack now', () => {
 		expect(extraChance(withChances(1, { state: 'paused' }))).toEqual({ kind: 'stopped', n: 1, state: 'paused' });
 		expect(extraChance(withChances(1, { state: 'paused', pool_used_tokens: 100 }))).toEqual({ kind: 'stopped', n: 1, state: 'paused' });
 		expect(extraChance(withChances(1, { state: 'ended' }))).toEqual({ kind: 'stopped', n: 1, state: 'ended' });
+	});
+});
+
+describe('CE-E1a: the funds block names each missed condition', () => {
+	it('a balance a fraction of a fen under ¥20 misses ¥0.01, never ¥0.00', () => {
+		const check = { key: 'funds' as const, ok: false, min_balance_fen: 2000, balance_fen: 1999, own_topup_fen: 3500, balance_ok: false, balance_short_fen: 1, own_topup_ok: true, own_topup_short_fen: 0, short_fen: 1 };
+		expect(fundsMissed(check)).toEqual({ balance: { now_fen: 1999, short_fen: 1 }, own: null });
+		expect(fundsShortFen(check)).toBe(1);
+		expect(yuan(fundsShortFen(check))).toBe('0.01');
+	});
+
+	it('both missed: both lines, the one top-up is the larger', () => {
+		const check = { key: 'funds' as const, ok: false, min_balance_fen: 2000, balance_fen: 300, own_topup_fen: 500, balance_ok: false, balance_short_fen: 1700, own_topup_ok: false, own_topup_short_fen: 1500, short_fen: 1700 };
+		expect(fundsMissed(check)).toEqual({ balance: { now_fen: 300, short_fen: 1700 }, own: { own_fen: 500, short_fen: 1500 } });
+		expect(fundsShortFen(check)).toBe(1700);
+	});
+
+	it('an older gateway: no lines, and the top-up is never ¥0', () => {
+		const check = { key: 'funds' as const, ok: false, min_balance_fen: 2000, balance_fen: 2000, own_topup_fen: 3500 };
+		expect(fundsMissed(check)).toEqual({ balance: null, own: null });
+		expect(fundsShortFen(check)).toBe(1);
 	});
 });
