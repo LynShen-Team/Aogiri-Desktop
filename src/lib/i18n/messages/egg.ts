@@ -150,6 +150,9 @@ const egg = {
 		},
 		block: {
 			funds: '预存满 ¥{min} 即可参加，还差 ¥{short}。',
+			fundsBalance: '钱包余额需要保持 ¥{min} 以上，当前 ¥{now}，还差 ¥{short}，充值后马上可以抽。',
+			fundsOwn: '自己充值累计需满 ¥{min}，当前 ¥{own}，还差 ¥{short}（转入和赠送不算）。',
+			fundsOrPlan: '开通 {plan} 及以上套餐也可以参加。',
 			fundsPlan: '预存满 ¥{min} 或开通 {plan} 套餐即可参加，还差 ¥{short}。',
 			topUp: '去充值',
 			age: '账号注册满 {days} 天后可参加。',
@@ -349,6 +352,9 @@ const egg = {
 		},
 		block: {
 			funds: 'Prepay ¥{min} to take part; ¥{short} to go.',
+			fundsBalance: 'Keep your wallet balance at ¥{min} or more: it is ¥{now}, ¥{short} short. Top up and you can draw right away.',
+			fundsOwn: "Your own top-ups must total ¥{min}: they total ¥{own}, ¥{short} short (transfers and bonuses don't count).",
+			fundsOrPlan: 'The {plan} plan or higher also lets you take part.',
 			fundsPlan: 'Prepay ¥{min} or get the {plan} plan to take part; ¥{short} to go.',
 			topUp: 'Top up',
 			age: 'Accounts can take part {days} days after signing up.',

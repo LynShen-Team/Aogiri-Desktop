@@ -90,6 +90,7 @@ const eggInfo = {
 			callsEmptyHint: '使用专用 Key 发起调用后，记录将显示在这里。',
 			callDetail: '输入 {input}（缓存 {cached}）· 输出 {output}',
 			blocked: '当前余额 ¥{balance}，低于门槛 ¥{min}。今日额度暂不可用，调用将返回 403「预存金不足」，充值后立即恢复。',
+			blockedShort: '今日额度暂不可用，调用将返回 403「预存金不足」，补足后立即恢复：',
 			topUp: '去充值 ¥{amount}',
 			leakedBody: '该 Key 短时间内经多个 IP 调用，已自动停用。重新获取新 Key 即可继续使用，原有额度不受影响。'
 		},
@@ -209,6 +210,7 @@ const eggInfo = {
 			callsEmptyHint: 'Calls made with your campaign key will appear here.',
 			callDetail: 'Input {input} (cached {cached}) · Output {output}',
 			blocked: "Balance is ¥{balance}, below the ¥{min} threshold. Today's tokens are paused and calls return 403 (prepaid_insufficient). Top up to restore immediately.",
+			blockedShort: "Today's tokens are paused and calls return 403 (prepaid_insufficient). They resume as soon as you make up:",
 			topUp: 'Top up ¥{amount}',
 			leakedBody: 'This key was used from multiple IPs in a short window and was automatically disabled. Rotate for a new key to continue with your quota intact.'
 		},
