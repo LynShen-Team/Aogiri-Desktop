@@ -2368,7 +2368,7 @@ try {
     const glyph = el.querySelector('.working canvas.glyph');
     // The glyph has drawn: some of its pixels are not clear.
     const drawn = glyph ? glyph.getContext('2d').getImageData(0, 0, glyph.width, glyph.height).data.some((v, i) => i % 4 === 3 && v > 0) : false;
-    return {mode: glyph?.dataset.mode ?? null, label: words('.working .label'), elapsed: words('.working .elapsed'), text: [...el.querySelectorAll('.working .label, .working .obj')].map((n) => n.textContent.trim()).join(' '), sep: words('.working .sep'), line: el.textContent.replace(/\s+/g, ' ').trim(), glyphs: el.querySelectorAll('canvas.glyph').length, drawn, sweeps: el.querySelectorAll('.working .veil').length, more: !!el.querySelector('.more')};
+    return {mode: glyph?.dataset.mode ?? null, label: words('.working .label'), elapsed: words('.working .elapsed'), text: [...el.querySelectorAll('.working .label, .working .obj')].map((n) => n.textContent.trim()).join(' '), sep: words('.working .sep'), line: [...el.querySelector('.working').children].filter((n) => !n.matches('canvas')).map((n) => n.textContent.replace(/\s+/g, ' ').trim()).join(' '), glyphs: el.querySelectorAll('canvas.glyph').length, drawn, sweeps: el.querySelectorAll('.working .veil').length, more: !!el.querySelector('.more')};
   });
   await work.goto(base + '?shell&work=group');
   await expect(work.locator('.ind')).toBeVisible({timeout:30000});
