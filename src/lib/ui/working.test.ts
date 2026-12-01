@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import { render } from 'svelte/server';
 import { setLocale } from '$lib/i18n';
+import type { Msg } from '$lib/chat.svelte';
 import { workingElapsed } from './working';
 
 afterEach(() => setLocale('zh'));
@@ -36,11 +37,13 @@ describe('workingElapsed', () => {
 describe('WorkingIndicator', () => {
 	const text = (html: string) => html.replace(/<!--[\s\S]*?-->/g, '').replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim();
 
-	it('shows the glyph, 工作中 under its light, and the time since it began', async () => {
+	it('shows the glyph, the step under its light (thinking by default, no 工作中), and · the time since it began', async () => {
 		setLocale('zh');
 		const { default: WorkingIndicator } = await import('./WorkingIndicator.svelte');
 		const html = render(WorkingIndicator, { props: { startedAt: Date.now() - 41_200 } }).body;
-		expect(text(html)).toBe('工作中 41 秒');
+		expect(text(html)).toBe('正在思考 · 41 秒');
+		expect(text(render(WorkingIndicator, { props: { label: '正在运行', startedAt: Date.now() - 41_200 } }).body)).toBe('正在运行 · 41 秒');
+		expect(text(render(WorkingIndicator, { props: { label: '' } }).body)).toBe('正在思考');
 		// The glyph and the veil are decoration.
 		expect(html).toMatch(/<canvas[^>]*class="glyph[^"]*"[^>]*aria-hidden="true"/);
 		expect(html).toMatch(/<i class="veil[^"]*" aria-hidden="true">/);
@@ -55,6 +58,28 @@ describe('WorkingIndicator', () => {
 	it('shows no time when it does not know when the work began', async () => {
 		setLocale('en');
 		const { default: WorkingIndicator } = await import('./WorkingIndicator.svelte');
-		expect(text(render(WorkingIndicator, { props: {} }).body)).toBe('Working');
+		expect(text(render(WorkingIndicator, { props: {} }).body)).toBe('Thinking');
+	});
+});
+
+describe('Indicator (ticket #87)', () => {
+	const text = (html: string) => html.replace(/<!--[\s\S]*?-->/g, '').replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim();
+	const tool = (name: string, target: string): Msg => ({ kind: 'tool', callId: 'c1', name, output: '', running: true, isError: false, target });
+
+	it('puts the step where 工作中 was: its words, what on, then the time', async () => {
+		setLocale('zh');
+		const { default: Indicator } = await import('../Indicator.svelte');
+		const turnSince = Date.now() - 41_200;
+		const running = render(Indicator, { props: { phase: 'tool', messages: [tool('bash', 'pnpm vitest run')], turnSince } }).body;
+		expect(text(running)).toBe('正在运行 pnpm vitest run · 41 秒');
+		expect(running).not.toContain('工作中');
+		expect(text(render(Indicator, { props: { phase: 'waiting', turnSince } }).body)).toBe('正在思考 · 41 秒');
+		setLocale('en');
+		expect(text(render(Indicator, { props: { phase: 'generating', messages: [{ kind: 'assistant', text: 'x' }], turnSince } }).body)).toBe('Writing the reply · 41s');
+	});
+
+	it('shows nothing while nothing runs', async () => {
+		const { default: Indicator } = await import('../Indicator.svelte');
+		expect(text(render(Indicator, { props: { phase: null } }).body)).toBe('');
 	});
 });

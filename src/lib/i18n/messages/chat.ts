@@ -682,10 +682,9 @@ const chat = {
 			cancelRevise: '取消修改',
 			status: { approved: '已批准', revising: '修改中', drafting: '撰写中' }
 		},
-		// While a turn works (ui/WorkingIndicator.svelte): the dot glyph,
-		// 工作中 under a light, and the turn's time so far (ui/working.ts).
+		// While a turn works (ui/WorkingIndicator.svelte): the dot glyph, the
+		// step (chat.work) under a light, and the turn's time so far (ui/working.ts).
 		working: {
-			label: '工作中',
 			sec: '{s} 秒',
 			min: '{m} 分 {s} 秒',
 			hour: '{h} 时 {m} 分'
@@ -1398,7 +1397,6 @@ const chat = {
 			status: { approved: 'Approved', revising: 'Revising', drafting: 'Writing' }
 		},
 		working: {
-			label: 'Working',
 			sec: '{s}s',
 			min: '{m}m {s}s',
 			hour: '{h}h {m}m'

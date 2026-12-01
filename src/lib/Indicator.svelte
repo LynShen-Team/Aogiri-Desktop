@@ -1,9 +1,10 @@
 <script lang="ts">
 	// The work status line under the transcript: the working indicator (the
-	// dot glyph moving as the step does, 工作中 under a light, the whole
-	// turn's time so far; ui/WorkingIndicator.svelte), then what the turn is
-	// doing in words ("正在运行 pnpm vitest run") and "›" to the running tool
-	// call's details (workStatus.ts). The words change at once when the step
+	// dot glyph moving as the step does, what the turn is doing in words under
+	// a light — 「正在运行」 and what on, "pnpm vitest run" — then the whole
+	// turn's time so far; ui/WorkingIndicator.svelte) and "›" to the running
+	// tool call's details (workStatus.ts). Ticket #87: the step takes the
+	// place 工作中 had; a step without words of its own reads 正在思考. The words change at once when the step
 	// does; the glyph morphs, and holds a step of a moment back.
 	import CaretRightIcon from 'phosphor-svelte/lib/CaretRightIcon';
 	import { untrack } from 'svelte';
@@ -52,16 +53,20 @@
 	});
 	const since = $derived(turnSince > 0 ? turnSince : seen);
 	const mode = $derived(workMode(step?.verb, waiting));
+	const verb = $derived.by(() => {
+		const key = `chat.work.${step?.verb ?? 'thinking'}`;
+		const words = t(key);
+		return words && words !== key ? words : t('chat.work.thinking');
+	});
 </script>
 
 {#if step}
 	<div class="ind">
-		<WorkingIndicator startedAt={since} {mode} elapsedTitle={t('chat.turnClock')} />
-		<span class="step">
-			<span class="sep" aria-hidden="true">·</span>
-			<span class="verb">{t(`chat.work.${step.verb}`)}</span>
-			{#if object}<span class="obj" title={object}>{object}</span>{/if}
-		</span>
+		<WorkingIndicator startedAt={since} {mode} label={verb} elapsedTitle={t('chat.turnClock')}>
+			{#snippet detail()}
+				{#if object}<span class="obj" title={object}>{object}</span>{/if}
+			{/snippet}
+		</WorkingIndicator>
 		{#if step.call && onDetails}
 			{@const running = step.call}
 			<button class="more" onclick={() => onDetails(running)} aria-label={t('chat.work.details')} title={t('chat.work.details')}>
@@ -83,21 +88,10 @@
 		font-size: var(--fs-xs);
 		line-height: 16px;
 	}
-	/* The step, quieter than the indicator before it. */
-	.step {
-		display: inline-flex;
-		align-items: baseline;
-		gap: 6px;
-		min-width: 0;
-		color: var(--dim2);
-	}
-	.sep,
-	.verb {
-		flex-shrink: 0;
-		white-space: nowrap;
-	}
+	/* What the step acts on, quieter than its words; cut before the time is. */
 	.obj {
 		min-width: 0;
+		color: var(--dim2);
 		overflow: hidden;
 		text-overflow: ellipsis;
 		white-space: nowrap;

@@ -1,5 +1,5 @@
 // The time a turn has worked, as WorkingIndicator.svelte shows it after
-// 工作中: whole seconds, then minutes and seconds, then hours and minutes
+// the step: whole seconds, then minutes and seconds, then hours and minutes
 // (「41 秒」「1 分 05 秒」「1 时 02 分」; "41s", "1m 05s", "1h 02m").
 import { t } from '$lib/i18n';
 
