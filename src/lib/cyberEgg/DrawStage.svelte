@@ -569,6 +569,7 @@
 				<p class="sub">{[bonus ? t('egg.result.bonusOpening', { n: me.chances?.available ?? 0 }) : '', pityLine].filter(Boolean).join(' · ')}</p>
 				<!-- CE-E1 v3 class B: what its draws lack, and how much real spend is missing. -->
 				{#if classB}<p class="sub warn">{t('egg.block.classB', { short: yuan(classB.short_fen), now: yuan(classB.now_fen), days: classB.days })}</p>{/if}
+				{#if me.class === 'd'}<p class="sub warn">{t('egg.block.classD')}</p>{/if}
 				{@render chancesLine()}
 			</div>
 			{/if}

@@ -67,16 +67,25 @@
 				: campaign.models.join(sep);
 		return [
 			t('eggInfo.rule.time', { start: campaignDate(campaign.starts_at), end: campaignDate(campaign.ends_at), days: campaign.day.count }),
-			funds?.min_plan ? t('eggInfo.rule.join', { balance, plan: funds.min_plan, days }) : t('eggInfo.rule.joinNoPlan', { balance, days }),
+			funds?.rule === 'classes'
+				? t('eggInfo.rule.joinClasses', { balance, spend: yuan(funds.min_spend_fen ?? 1000), spendDays: funds.spend_days ?? 30, days })
+				: funds?.min_plan
+					? t('eggInfo.rule.join', { balance, plan: funds.min_plan, days })
+					: t('eggInfo.rule.joinNoPlan', { balance, days }),
 			// CE-E1 v3 class B, CE-V11 (gateway v3).
-			...(funds?.rule === 'classes' ? [t('eggInfo.rule.classB', { spend: yuan(funds.min_spend_fen ?? 1000), spendDays: funds.spend_days ?? 30 })] : []),
+			...(funds?.rule === 'classes'
+				? [
+						t('eggInfo.rule.classB', { spend: yuan(funds.min_spend_fen ?? 1000), spendDays: funds.spend_days ?? 30 }),
+						t('eggInfo.rule.classD', { balance })
+					]
+				: []),
 			t(me.count?.daily.needs_paid_day ? 'eggInfo.rule.dailyPaid' : 'eggInfo.rule.daily'),
 			t('eggInfo.rule.pick'),
 			t('eggInfo.rule.expire', { models }),
 			t('eggInfo.rule.meter'),
 			t('eggInfo.rule.endpoint', { url: me.api_base_url }),
 			funds?.rule === 'classes'
-				? t(funds?.min_plan ? 'eggInfo.rule.pauseClasses' : 'eggInfo.rule.pauseClassesNoPlan', { balance, spend: yuan(funds.min_spend_fen ?? 1000) })
+				? t(funds?.min_plan ? 'eggInfo.rule.pauseClasses' : 'eggInfo.rule.pauseClassesNoPlan', { spend: yuan(funds.min_spend_fen ?? 1000) })
 				: t(funds?.min_plan ? 'eggInfo.rule.balance' : 'eggInfo.rule.balanceNoPlan', { balance }),
 			// An older gateway may not send the pool; its rule then goes.
 			...(campaign.pool_tokens !== undefined ? [t('eggInfo.rule.pool', { pool: tokens(campaign.pool_tokens) })] : []),

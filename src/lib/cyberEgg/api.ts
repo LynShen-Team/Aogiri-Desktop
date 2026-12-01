@@ -134,9 +134,10 @@ export interface EggTierRule {
 	weight_bp: number;
 }
 
-/** CE-E1 v3: `a` everything; `b` (¥20 topped up, under ¥10 real spend in 30 days) draws without tokens, its cards
- *  don't redeem, swaps arrive in 7 days; `c` (under ¥20 topped up) nothing at all. */
-export type EggClass = 'a' | 'b' | 'c';
+/** CE-E1 v3: by the wallet balance now (¥20) and the real spend of 30 days (¥10): `a` both, everything; `b` balance
+ *  only: draws without tokens, its cards don't redeem, swaps arrive in 7 days; `c` neither: nothing at all; `d` spent
+ *  only: everything but the free draws of a day. */
+export type EggClass = 'a' | 'b' | 'c' | 'd';
 
 /** CE-API-1 `GET /me`: the user's view of the current round. */
 export interface EggMe {
@@ -153,7 +154,7 @@ export interface EggMe {
 	/** CE-V11 (gateway v3): the draws held, and whether the day's base draws wait for a paid call the day before. */
 	count?: {
 		available: number;
-		daily: { draws: number; needs_paid_day?: boolean; paid_yesterday?: boolean; paid_today?: boolean };
+		daily: { draws: number; needs_paid_day?: boolean; paid_yesterday?: boolean; paid_today?: boolean; free_draws_ok?: boolean };
 	} | null;
 	/** Today's tokens used (every draw of the day counts in the grant). */
 	my_used_tokens: number;
