@@ -1,10 +1,12 @@
 <script lang="ts">
 	// While something works: the dot glyph (DotGlyph.svelte) moving as the
-	// work does (`mode`), 工作中 with a light that sweeps it on the running
-	// titles' clock (shimmer.ts), and the time since `startedAt` (working.ts),
-	// ticking each second while the page shows. Reduced motion: the mode's
+	// work does (`mode`), what it is doing (「正在思考」) with a light that
+	// sweeps it on the running titles' clock (shimmer.ts), what it acts on
+	// (`detail`), and · the time since `startedAt` (working.ts), ticking each
+	// second while the page shows (ticket #87: no 工作中 before the step). Reduced motion: the mode's
 	// still glyph and still words; the time still ticks. It sits on --bg
 	// unless the parent sets --row-bg (the veil's colour, as RunLight's).
+	import type { Snippet } from 'svelte';
 	import { t } from '$lib/i18n';
 	import { visibleInterval } from '$lib/visibleInterval';
 	import DotGlyph from './DotGlyph.svelte';
@@ -17,6 +19,7 @@
 		size = 16,
 		mode = 'think',
 		label,
+		detail,
 		elapsedTitle
 	}: {
 		/** When the work began (ms since the epoch); 0: no time shown. */
@@ -25,8 +28,10 @@
 		size?: number;
 		/** What the work is doing, for the glyph's motion (dotGlyph.ts). */
 		mode?: GlyphMode;
-		/** The words (default 工作中 / Working). */
+		/** The words: the step (default 正在思考 / Thinking). */
 		label?: string;
+		/** What the step acts on, after the words (a file, a command). */
+		detail?: Snippet;
 		/** A tooltip for the time. */
 		elapsedTitle?: string;
 	} = $props();
@@ -41,8 +46,9 @@
 
 <span class="working">
 	<DotGlyph {size} {mode} />
-	<span class="label">{label ?? t('chat.working.label')}<i class="veil" aria-hidden="true" use:shimmer={'canvas'}></i></span>
-	{#if startedAt > 0}<span class="elapsed" title={elapsedTitle}>{workingElapsed(now - startedAt)}</span>{/if}
+	<span class="label">{label || t('chat.work.thinking')}<i class="veil" aria-hidden="true" use:shimmer={'canvas'}></i></span>
+	{@render detail?.()}
+	{#if startedAt > 0}<span class="sep" aria-hidden="true">·</span><span class="elapsed" title={elapsedTitle}>{workingElapsed(now - startedAt)}</span>{/if}
 </span>
 
 <style>
@@ -52,7 +58,6 @@
 		display: inline-flex;
 		align-items: center;
 		gap: 7px;
-		flex-shrink: 0;
 		min-width: 0;
 		white-space: nowrap;
 	}
@@ -60,6 +65,7 @@
 	   read muted, with a clear window that crosses them (shimmer.ts): one
 	   word or character at full colour at a time. */
 	.label {
+		flex-shrink: 0;
 		position: relative;
 		overflow: hidden;
 		color: var(--text);
@@ -84,6 +90,11 @@
 	}
 	:global([data-theme='light']) .veil {
 		--veil: 32%;
+	}
+	.sep {
+		flex-shrink: 0;
+		margin: 0 -1px;
+		color: var(--dim2);
 	}
 	.elapsed {
 		flex-shrink: 0;

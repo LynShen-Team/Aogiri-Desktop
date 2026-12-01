@@ -2352,10 +2352,10 @@ try {
   const fill = (sel) => light.evaluate((sel) => getComputedStyle(document.querySelector(sel)).backgroundColor, sel);
   assert.deepEqual([await fill('body'), await fill('.sidebar'), await fill('.composer')], ['rgb(246, 245, 242)', 'rgb(240, 239, 235)', 'rgb(251, 250, 248)']);
   await light.close();
-  // The work status line: the working indicator (the dot glyph, 工作中 under
-  // the running light, the whole turn's time: 「41 秒」), then the step in
-  // words (a verb and what it acts on) and › to the running call (B07 D07;
-  // owner 2026-11-26, on a reference recording). A command keeps its name
+  // The work status line: the working indicator (the dot glyph, the step in
+  // words under the running light where 工作中 was (ticket #87), what it acts
+  // on, · the whole turn's time: 「41 秒」) and › to the running call (B07
+  // D07; owner 2026-11-26, on a reference recording). A command keeps its name
   // after lynshen's updates replace "started: <command>"; a run of calls
   // opens, and a card the reader folded opens again. A running call is
   // folded, the running light over its words (D02).
@@ -2368,15 +2368,17 @@ try {
     const glyph = el.querySelector('.working canvas.glyph');
     // The glyph has drawn: some of its pixels are not clear.
     const drawn = glyph ? glyph.getContext('2d').getImageData(0, 0, glyph.width, glyph.height).data.some((v, i) => i % 4 === 3 && v > 0) : false;
-    return {mode: glyph?.dataset.mode ?? null, label: words('.working .label'), elapsed: words('.working .elapsed'), text: [...el.querySelectorAll('.step .verb, .step .obj')].map((n) => n.textContent.trim()).join(' '), sep: words('.step .sep'), glyphs: el.querySelectorAll('canvas.glyph').length, drawn, sweeps: el.querySelectorAll('.working .veil').length, more: !!el.querySelector('.more')};
+    return {mode: glyph?.dataset.mode ?? null, label: words('.working .label'), elapsed: words('.working .elapsed'), text: [...el.querySelectorAll('.working .label, .working .obj')].map((n) => n.textContent.trim()).join(' '), sep: words('.working .sep'), line: el.textContent.replace(/\s+/g, ' ').trim(), glyphs: el.querySelectorAll('canvas.glyph').length, drawn, sweeps: el.querySelectorAll('.working .veil').length, more: !!el.querySelector('.more')};
   });
   await work.goto(base + '?shell&work=group');
   await expect(work.locator('.ind')).toBeVisible({timeout:30000});
   const workLine = await statusLine();
   // The glyph moves as the step does: a command runs round (dotGlyph.ts).
-  assert.deepEqual([workLine.mode, workLine.label, workLine.glyphs, workLine.drawn, workLine.sweeps, workLine.more], ['run', '工作中', 1, true, 1, true]);
+  assert.deepEqual([workLine.mode, workLine.label, workLine.glyphs, workLine.drawn, workLine.sweeps, workLine.more], ['run', '正在运行', 1, true, 1, true]);
   assert.match(workLine.elapsed, /^\d+ 秒$/);
   assert.deepEqual([workLine.sep, workLine.text], ['·', '正在运行 pnpm vitest run src/lib/cache.test.ts']);
+  // No 工作中 before the step: the line is the step, then · the time.
+  assert.match(workLine.line, /^正在运行 pnpm vitest run src\/lib\/cache\.test\.ts · \d+ 秒$/);
   // A turn of a minute and more counts minutes, then hours.
   await work.evaluate(() => { window.__shellChat.turnRunningSince = Date.now() - 65_000; });
   await expect(work.locator('.ind .elapsed')).toHaveText(/^1 分 0[56] 秒$/);
