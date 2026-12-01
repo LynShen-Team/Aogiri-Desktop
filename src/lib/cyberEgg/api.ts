@@ -46,9 +46,11 @@ export interface EggCheck {
 	own_topup_ok?: boolean;
 	own_topup_short_fen?: number;
 	short_fen?: number;
-	/** CE-E1 v3 (gateway, owner 2026-12-01 「近 30 天 ¥10」): `spend` when the rule is the real spend of the last
-	 *  `spend_days` days (calls paid with the user's own top-ups, and plans the user bought). Absent from an older gateway. */
-	rule?: 'spend';
+	/** CE-E1 v3 (gateway, owner 2026-12-02 「应该是A,B,C」): `classes` when the class comes from own top-ups (¥20: out
+	 *  of C) and the real spend of the last `spend_days` days (¥10: A). Absent from an older gateway. */
+	rule?: 'classes';
+	class?: EggClass;
+	tokens_ok?: boolean;
 	spend_fen?: number;
 	min_spend_fen?: number;
 	spend_days?: number;
@@ -81,6 +83,8 @@ export interface EggOwnedCard {
 
 /** CE-R1: a draw: the card picked, the four not picked, and when its tokens lapse. */
 export interface EggDraw {
+	/** CE-E1 v3: drawn by a class B player: no tokens, and the card never redeems. */
+	no_tokens?: boolean;
 	card: EggOwnedCard;
 	kind?: 'daily' | 'bonus';
 	others: Array<{ card_id: string; tier: Tier }>;
@@ -130,6 +134,10 @@ export interface EggTierRule {
 	weight_bp: number;
 }
 
+/** CE-E1 v3: `a` everything; `b` (¥20 topped up, under ¥10 real spend in 30 days) draws without tokens, its cards
+ *  don't redeem, swaps arrive in 7 days; `c` (under ¥20 topped up) nothing at all. */
+export type EggClass = 'a' | 'b' | 'c';
+
 /** CE-API-1 `GET /me`: the user's view of the current round. */
 export interface EggMe {
 	campaign: EggCampaign | null;
@@ -138,14 +146,17 @@ export interface EggMe {
 	membership: 'none' | 'joined' | 'review' | 'refused';
 	/** CE-E4: paused because the paid balance fell below the minimum. */
 	blocked: 'low_balance' | null;
-	/** Today's tokens used (every draw of the day counts in the grant). */
-	my_used_tokens: number;
-	/** CE-V3/CE-V11 (gateway v2/v3): the draws held, and whether the day's base draws wait for a paid call the day
-	 *  before (「前一天花过就行」). Absent from an older gateway. */
+	/** CE-E4 v3: why the campaign key is stopped: own top-ups under ¥20 or real spend under ¥10. */
+	blocked_reason?: 'prepaid' | 'spend' | null;
+	/** CE-E1 v3: the player's class (absent from an older gateway). */
+	class?: EggClass;
+	/** CE-V11 (gateway v3): the draws held, and whether the day's base draws wait for a paid call the day before. */
 	count?: {
 		available: number;
 		daily: { draws: number; needs_paid_day?: boolean; paid_yesterday?: boolean; paid_today?: boolean };
 	} | null;
+	/** Today's tokens used (every draw of the day counts in the grant). */
+	my_used_tokens: number;
 	key: EggKey | null;
 	/** CE-K5: the campaign endpoint. */
 	api_base_url: string;

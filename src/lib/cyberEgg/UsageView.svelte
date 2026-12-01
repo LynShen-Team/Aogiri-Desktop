@@ -11,7 +11,7 @@
 	import Switch from '$lib/ui/Switch.svelte';
 	import type { EggKey, EggMe } from './api';
 	import { egg } from './store.svelte';
-	import { fundsMissed, fundsShortFen, yuan } from './eligibility';
+	import { classBShort, fundsMissed, fundsShortFen, yuan } from './eligibility';
 	import TodayCard from './info/TodayCard.svelte';
 	import KeyCard from './info/KeyCard.svelte';
 	import RotateDialog from './info/RotateDialog.svelte';
@@ -38,6 +38,7 @@
 	const funds = $derived(me.checks.find((check) => check.key === 'funds'));
 	const short = $derived(fundsShortFen(funds));
 	const missed = $derived(fundsMissed(funds));
+	const spendShort = $derived(classBShort(me));
 	const left = $derived(todayTokens(me).left);
 	const first = $derived(todayDraws(me)[0]);
 	/** Today's calls (CE-API-1 `usage`, newest first): those since today's tokens began. */
@@ -60,15 +61,17 @@
 
 <div class="usage">
 	<!-- CE-E4, CE-K4: why calls are stopped right now, and the one fix. -->
-	{#if me.blocked}
+	{#if me.blocked && me.blocked_reason === 'spend'}
+		<!-- CE-E4 v3 class B: the real spend of the last 30 days is what is missing; a top-up alone doesn't fix it. -->
 		<div class="stopped" role="status">
-			{#if missed.spend}
-				<!-- CE-E1 v3: the real spend of the last 30 days still missing. -->
-				<div>
-					<p>{t('eggInfo.usage.blockedSpend')}</p>
-					<p>{t('egg.block.spendShort', { days: missed.spend.days, now: yuan(missed.spend.now_fen), short: yuan(missed.spend.short_fen), min: yuan(funds?.min_spend_fen ?? 1000) })}</p>
-				</div>
-			{:else if missed.balance || missed.own}
+			<div>
+				<p>{t('eggInfo.usage.blockedSpend')}</p>
+				{#if spendShort}<p>{t('egg.block.classB', { short: yuan(spendShort.short_fen), now: yuan(spendShort.now_fen), days: spendShort.days })}</p>{/if}
+			</div>
+		</div>
+	{:else if me.blocked}
+		<div class="stopped" role="status">
+			{#if missed.balance || missed.own}
 				<!-- CE-E1a: each missed condition with its own numbers. -->
 				<div>
 					<p>{t('eggInfo.usage.blockedShort')}</p>
@@ -78,7 +81,7 @@
 			{:else}
 				<p>{t('eggInfo.usage.blocked', { balance: yuan(funds?.balance_fen ?? 0), min: yuan(funds?.min_balance_fen ?? 0) })}</p>
 			{/if}
-			{#if onTopUp && !missed.spend}<Button size="sm" variant="primary" onclick={onTopUp}>{t('eggInfo.usage.topUp', { amount: yuan(short) })}</Button>{/if}
+			{#if onTopUp}<Button size="sm" variant="primary" onclick={onTopUp}>{t('eggInfo.usage.topUp', { amount: yuan(short) })}</Button>{/if}
 		</div>
 	{:else if key?.suspended === 'leak'}
 		<div class="stopped" role="status">

@@ -27,7 +27,7 @@
 	import { getLocale } from '$lib/i18n';
 	import { openWebEgg } from './web';
 	import { egg } from './store.svelte';
-	import { eggBlock, extraChance, yuan } from './eligibility';
+	import { classBShort, eggBlock, extraChance, yuan } from './eligibility';
 
 	type Phase = 'sealed' | 'dealing' | 'fanned' | 'picking' | 'revealing' | 'done';
 	interface Spot {
@@ -66,16 +66,12 @@
 
 	// CE-UI-2: why the pack can't be opened now (an extra pack is never blocked here: the server says).
 	const block = $derived(bonus ? null : eggBlock(me));
+	const classB = $derived(classBShort(me));
 	const blockText = $derived.by(() => {
 		if (!block) return '';
 		if (block.kind === 'funds') {
 			// CE-E1a: each missed condition with its own numbers (an older gateway gives one line).
-			const { balance, own, spend } = block.missed;
-			// CE-E1 v3: one line, the real spend of the last 30 days still missing.
-			if (spend) {
-				const line = t('egg.block.spendShort', { days: spend.days, now: yuan(spend.now_fen), short: yuan(spend.short_fen), min: yuan(block.min_fen) });
-				return block.plan ? `${line} ${t('egg.block.fundsOrPlan', { plan: block.plan })}` : line;
-			}
+			const { balance, own } = block.missed;
 			if (balance || own) {
 				const min = yuan(block.min_fen);
 				const lines = [
@@ -504,6 +500,8 @@
 				<p class="valid">
 					{lapse ? t('egg.result.valid', { left: leftText(draw.expires_at) }) : t('egg.result.validEnded')}
 				</p>
+				<!-- CE-E1 v3 class B: the card came without tokens, and it can't be redeemed. -->
+				{#if draw.no_tokens}<p class="valid warn">{t('egg.result.noTokens')}</p>{/if}
 				<!-- The website's row: another pack (or 再抽一次, waiting, with when), and, on the desktop, a conversation on
 				     today's tokens first. -->
 				<div class="actions">
@@ -559,8 +557,7 @@
 			{#if block}
 				<div class="lines">
 					<p class="hint">{blockText}</p>
-					<!-- CE-E1 v3: a top-up alone is not spend, so the spend rule offers no top-up button. -->
-					{#if ((block.kind === 'funds' && !block.missed.spend) || (block.kind === 'low_balance' && me.checks.find((x) => x.key === 'funds')?.rule !== 'spend')) && onTopUp}
+					{#if (block.kind === 'funds' || block.kind === 'low_balance') && onTopUp}
 						<Button size="sm" variant="primary" onclick={onTopUp}>{t('egg.block.topUp')}</Button>
 					{/if}
 				</div>
@@ -570,6 +567,8 @@
 					{t(tearHint === 'small' ? 'egg.draw.tearMore' : tearHint === 'edge' ? 'egg.draw.tearEdge' : tearHint === 'slack' ? 'egg.draw.tearSlack' : 'egg.draw.tearHint')}
 				</p>
 				<p class="sub">{[bonus ? t('egg.result.bonusOpening', { n: me.chances?.available ?? 0 }) : '', pityLine].filter(Boolean).join(' · ')}</p>
+				<!-- CE-E1 v3 class B: what its draws lack, and how much real spend is missing. -->
+				{#if classB}<p class="sub warn">{t('egg.block.classB', { short: yuan(classB.short_fen), now: yuan(classB.now_fen), days: classB.days })}</p>{/if}
 				{@render chancesLine()}
 			</div>
 			{/if}
@@ -722,6 +721,9 @@
 		margin: 0;
 		font-size: var(--fs-xs);
 		color: var(--dim);
+	}
+	.warn {
+		color: var(--warn);
 	}
 	.pick-hint {
 		position: absolute;

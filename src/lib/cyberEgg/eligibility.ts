@@ -19,7 +19,8 @@ export function eggBlock(me: EggMe): EggBlock | null {
 	if (me.membership === 'review') return { kind: 'review' };
 	if (me.membership === 'refused') return { kind: 'refused' };
 	if (me.checks.some((x) => x.key === 'one_per_person' && !x.ok)) return { kind: 'linked' };
-	if (me.blocked === 'low_balance') return { kind: 'low_balance' };
+	// CE-E1 v3: class B (real spend under ¥10) still draws, without tokens; only class C is kept out.
+	if (me.blocked === 'low_balance' && me.blocked_reason !== 'spend') return { kind: 'low_balance' };
 	if (c.state !== 'running') return { kind: 'ended' };
 	if (poolDry(c)) return { kind: 'pool' };
 	// CE-V11 (owner 2026-12-01 「前一天花过就行」): nothing held and no base draws today, for want of a paid call yesterday.
@@ -29,7 +30,7 @@ export function eggBlock(me: EggMe): EggBlock | null {
 	if (me.membership === 'joined') return null;
 	const funds = me.checks.find((x) => x.key === 'funds' && !x.ok);
 	if (funds) {
-		const min = (funds.rule === 'spend' ? funds.min_spend_fen : undefined) ?? funds.min_balance_fen ?? 0;
+		const min = funds.min_balance_fen ?? 0;
 		return { kind: 'funds', min_fen: min, short_fen: fundsShortFen(funds), plan: funds.min_plan ?? null, missed: fundsMissed(funds) };
 	}
 	const age = me.checks.find((x) => x.key === 'account_age' && !x.ok);
@@ -64,10 +65,8 @@ export function extraChance(me: EggMe): EggExtraChance {
 	return { kind: 'open', n };
 }
 
-/** CE-E1a: the funds conditions a user misses; all null when the gateway is older than B6 (it gives none). */
+/** CE-E1a: the funds conditions a user misses; both null when the gateway is older than B6 (it gives neither). */
 export interface FundsMissed {
-	/** CE-E1 v3: the real spend of the last `days` days: what it is, and what it misses. */
-	spend?: { now_fen: number; short_fen: number; days: number } | null;
 	/** The wallet balance must stay at the minimum: what it is, and what it misses. */
 	balance: { now_fen: number; short_fen: number } | null;
 	/** What the user topped up themself must reach the minimum: what it is, and what it misses. */
@@ -76,12 +75,6 @@ export interface FundsMissed {
 
 export function fundsMissed(check: EggCheck | undefined): FundsMissed {
 	if (!check || check.ok) return { balance: null, own: null };
-	if (check.rule === 'spend')
-		return {
-			spend: { now_fen: check.spend_fen ?? 0, short_fen: Math.max(1, check.spend_short_fen ?? 1), days: check.spend_days ?? 30 },
-			balance: null,
-			own: null
-		};
 	return {
 		balance:
 			check.balance_ok === false
@@ -98,10 +91,16 @@ export function fundsMissed(check: EggCheck | undefined): FundsMissed {
  *  so ¥19.996 used to come out as 「还差 ¥0.00」). */
 export function fundsShortFen(check: EggCheck | undefined): number {
 	if (!check || check.ok) return 0;
-	if (check.rule === 'spend') return Math.max(1, check.spend_short_fen ?? check.short_fen ?? 1);
 	if (check.short_fen !== undefined) return Math.max(1, check.short_fen);
 	const have = Math.min(check.balance_fen ?? 0, check.own_topup_fen ?? check.balance_fen ?? 0);
 	return Math.max(1, (check.min_balance_fen ?? 0) - have);
+}
+
+/** CE-E1 v3 class B: the real spend of the last `days` days, and what it still misses; null outside class B. */
+export function classBShort(me: EggMe): { now_fen: number; short_fen: number; days: number } | null {
+	if (me.class !== 'b') return null;
+	const funds = me.checks.find((x) => x.key === 'funds');
+	return { now_fen: funds?.spend_fen ?? 0, short_fen: Math.max(1, funds?.spend_short_fen ?? 1), days: funds?.spend_days ?? 30 };
 }
 
 /** Fen as yuan for a sentence: 2000 → "20", 1250 → "12.50". */

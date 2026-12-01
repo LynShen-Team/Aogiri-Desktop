@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { EggMe } from './api';
-import { eggBlock, extraChance, fundsMissed, fundsShortFen, yuan } from './eligibility';
+import { classBShort, eggBlock, extraChance, fundsMissed, fundsShortFen, yuan } from './eligibility';
 
 const base = (over: Partial<EggMe> = {}): EggMe =>
 	({
@@ -100,15 +100,20 @@ describe('CE-E1a: the funds block names each missed condition', () => {
 	});
 });
 
-describe('CE-E1 v3 (owner 2026-12-01 「近 30 天 ¥10」): the real-spend rule', () => {
-	const spend = { key: 'funds' as const, ok: false, rule: 'spend' as const, spend_fen: 680, min_spend_fen: 1000, spend_days: 30, spend_ok: false, spend_short_fen: 320, min_balance_fen: 1000, balance_ok: true, own_topup_ok: false, own_topup_fen: 680, own_topup_short_fen: 320, short_fen: 320 };
+describe('CE-E1 v3 (owner 2026-12-02 「应该是A,B,C」): classes', () => {
+	const funds = { key: 'funds' as const, ok: true, rule: 'classes' as const, class: 'b' as const, tokens_ok: false, spend_fen: 680, min_spend_fen: 1000, spend_days: 30, spend_ok: false, spend_short_fen: 320, own_topup_fen: 3500, own_topup_ok: true, own_topup_short_fen: 0, min_balance_fen: 2000, balance_ok: true, short_fen: 0 };
 
-	it('one condition: the spend still missing, never a top-up line', () => {
-		expect(fundsMissed(spend)).toEqual({ spend: { now_fen: 680, short_fen: 320, days: 30 }, balance: null, own: null });
-		expect(fundsShortFen(spend)).toBe(320);
-		expect(yuan(fundsShortFen(spend))).toBe('3.20');
-		const me = base({ checks: [spend, { key: 'account_age', ok: true }, { key: 'one_per_person', ok: true }] });
-		expect(eggBlock(me)).toEqual({ kind: 'funds', min_fen: 1000, short_fen: 320, plan: null, missed: { spend: { now_fen: 680, short_fen: 320, days: 30 }, balance: null, own: null } });
+	it('class B still opens a pack, and says what its draws lack', () => {
+		const me = base({ class: 'b', membership: 'joined', blocked: 'low_balance', blocked_reason: 'spend', checks: [funds, { key: 'account_age', ok: true }, { key: 'one_per_person', ok: true }] });
+		expect(eggBlock(me)).toBeNull();
+		expect(classBShort(me)).toEqual({ now_fen: 680, short_fen: 320, days: 30 });
+	});
+	it('class C is kept out with what is missing of its own top-ups', () => {
+		const c = { ...funds, ok: false, class: 'c' as const, own_topup_fen: 500, own_topup_ok: false, own_topup_short_fen: 1500, short_fen: 1500 };
+		const me = base({ class: 'c', checks: [c, { key: 'account_age', ok: true }, { key: 'one_per_person', ok: true }] });
+		expect(eggBlock(me)).toEqual({ kind: 'funds', min_fen: 2000, short_fen: 1500, plan: null, missed: { balance: null, own: { own_fen: 500, short_fen: 1500 } } });
+		expect(eggBlock(base({ class: 'c', membership: 'joined', blocked: 'low_balance', blocked_reason: 'prepaid' }))?.kind).toBe('low_balance');
+		expect(classBShort(me)).toBeNull();
 	});
 });
 
