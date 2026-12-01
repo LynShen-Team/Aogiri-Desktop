@@ -62,7 +62,13 @@
 	<!-- CE-E4, CE-K4: why calls are stopped right now, and the one fix. -->
 	{#if me.blocked}
 		<div class="stopped" role="status">
-			{#if missed.balance || missed.own}
+			{#if missed.spend}
+				<!-- CE-E1 v3: the real spend of the last 30 days still missing. -->
+				<div>
+					<p>{t('eggInfo.usage.blockedSpend')}</p>
+					<p>{t('egg.block.spendShort', { days: missed.spend.days, now: yuan(missed.spend.now_fen), short: yuan(missed.spend.short_fen), min: yuan(funds?.min_spend_fen ?? 1000) })}</p>
+				</div>
+			{:else if missed.balance || missed.own}
 				<!-- CE-E1a: each missed condition with its own numbers. -->
 				<div>
 					<p>{t('eggInfo.usage.blockedShort')}</p>
@@ -72,7 +78,7 @@
 			{:else}
 				<p>{t('eggInfo.usage.blocked', { balance: yuan(funds?.balance_fen ?? 0), min: yuan(funds?.min_balance_fen ?? 0) })}</p>
 			{/if}
-			{#if onTopUp}<Button size="sm" variant="primary" onclick={onTopUp}>{t('eggInfo.usage.topUp', { amount: yuan(short) })}</Button>{/if}
+			{#if onTopUp && !missed.spend}<Button size="sm" variant="primary" onclick={onTopUp}>{t('eggInfo.usage.topUp', { amount: yuan(short) })}</Button>{/if}
 		</div>
 	{:else if key?.suspended === 'leak'}
 		<div class="stopped" role="status">

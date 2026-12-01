@@ -99,3 +99,28 @@ describe('CE-E1a: the funds block names each missed condition', () => {
 		expect(fundsShortFen(check)).toBe(1);
 	});
 });
+
+describe('CE-E1 v3 (owner 2026-12-01 「近 30 天 ¥10」): the real-spend rule', () => {
+	const spend = { key: 'funds' as const, ok: false, rule: 'spend' as const, spend_fen: 680, min_spend_fen: 1000, spend_days: 30, spend_ok: false, spend_short_fen: 320, min_balance_fen: 1000, balance_ok: true, own_topup_ok: false, own_topup_fen: 680, own_topup_short_fen: 320, short_fen: 320 };
+
+	it('one condition: the spend still missing, never a top-up line', () => {
+		expect(fundsMissed(spend)).toEqual({ spend: { now_fen: 680, short_fen: 320, days: 30 }, balance: null, own: null });
+		expect(fundsShortFen(spend)).toBe(320);
+		expect(yuan(fundsShortFen(spend))).toBe('3.20');
+		const me = base({ checks: [spend, { key: 'account_age', ok: true }, { key: 'one_per_person', ok: true }] });
+		expect(eggBlock(me)).toEqual({ kind: 'funds', min_fen: 1000, short_fen: 320, plan: null, missed: { spend: { now_fen: 680, short_fen: 320, days: 30 }, balance: null, own: null } });
+	});
+});
+
+describe('CE-V11 (owner 2026-12-01 「前一天花过就行」): no base draws after a day without a paid call', () => {
+	const count = (daily: Record<string, unknown>, available = 0) => ({ available, daily: { draws: 0, ...daily } });
+
+	it('says so when nothing is held', () => {
+		expect(eggBlock(base({ membership: 'joined', count: count({ needs_paid_day: true, paid_yesterday: false }) }))?.kind).toBe('no_base');
+	});
+	it('stays out of the way while something is held, yesterday was paid, or the round asks nothing', () => {
+		expect(eggBlock(base({ membership: 'joined', count: count({ needs_paid_day: true, paid_yesterday: false }, 2) }))).toBeNull();
+		expect(eggBlock(base({ membership: 'joined', count: count({ needs_paid_day: true, paid_yesterday: true }) }))).toBeNull();
+		expect(eggBlock(base({ membership: 'joined', count: count({ needs_paid_day: false, paid_yesterday: false }) }))).toBeNull();
+	});
+});

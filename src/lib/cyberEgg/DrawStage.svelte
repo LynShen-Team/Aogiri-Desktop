@@ -70,7 +70,12 @@
 		if (!block) return '';
 		if (block.kind === 'funds') {
 			// CE-E1a: each missed condition with its own numbers (an older gateway gives one line).
-			const { balance, own } = block.missed;
+			const { balance, own, spend } = block.missed;
+			// CE-E1 v3: one line, the real spend of the last 30 days still missing.
+			if (spend) {
+				const line = t('egg.block.spendShort', { days: spend.days, now: yuan(spend.now_fen), short: yuan(spend.short_fen), min: yuan(block.min_fen) });
+				return block.plan ? `${line} ${t('egg.block.fundsOrPlan', { plan: block.plan })}` : line;
+			}
 			if (balance || own) {
 				const min = yuan(block.min_fen);
 				const lines = [
@@ -554,7 +559,8 @@
 			{#if block}
 				<div class="lines">
 					<p class="hint">{blockText}</p>
-					{#if (block.kind === 'funds' || block.kind === 'low_balance') && onTopUp}
+					<!-- CE-E1 v3: a top-up alone is not spend, so the spend rule offers no top-up button. -->
+					{#if ((block.kind === 'funds' && !block.missed.spend) || (block.kind === 'low_balance' && me.checks.find((x) => x.key === 'funds')?.rule !== 'spend')) && onTopUp}
 						<Button size="sm" variant="primary" onclick={onTopUp}>{t('egg.block.topUp')}</Button>
 					{/if}
 				</div>

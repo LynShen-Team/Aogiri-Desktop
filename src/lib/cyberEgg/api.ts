@@ -46,6 +46,14 @@ export interface EggCheck {
 	own_topup_ok?: boolean;
 	own_topup_short_fen?: number;
 	short_fen?: number;
+	/** CE-E1 v3 (gateway, owner 2026-12-01 「近 30 天 ¥10」): `spend` when the rule is the real spend of the last
+	 *  `spend_days` days (calls paid with the user's own top-ups, and plans the user bought). Absent from an older gateway. */
+	rule?: 'spend';
+	spend_fen?: number;
+	min_spend_fen?: number;
+	spend_days?: number;
+	spend_ok?: boolean;
+	spend_short_fen?: number;
 	/** A plan that counts instead of the balance (null: none does), and the user's own. */
 	min_plan?: string | null;
 	plan?: string | null;
@@ -132,6 +140,12 @@ export interface EggMe {
 	blocked: 'low_balance' | null;
 	/** Today's tokens used (every draw of the day counts in the grant). */
 	my_used_tokens: number;
+	/** CE-V3/CE-V11 (gateway v2/v3): the draws held, and whether the day's base draws wait for a paid call the day
+	 *  before (「前一天花过就行」). Absent from an older gateway. */
+	count?: {
+		available: number;
+		daily: { draws: number; needs_paid_day?: boolean; paid_yesterday?: boolean; paid_today?: boolean };
+	} | null;
 	key: EggKey | null;
 	/** CE-K5: the campaign endpoint. */
 	api_base_url: string;

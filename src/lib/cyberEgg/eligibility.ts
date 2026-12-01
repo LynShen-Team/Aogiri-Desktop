@@ -3,7 +3,7 @@
 import type { EggCampaign, EggCheck, EggMe } from './api';
 
 export type EggBlock =
-	| { kind: 'banned' | 'paused' | 'review' | 'refused' | 'linked' | 'low_balance' | 'ended' | 'pool' }
+	| { kind: 'banned' | 'paused' | 'review' | 'refused' | 'linked' | 'low_balance' | 'ended' | 'pool' | 'no_base' }
 	/** CE-E1, CE-E1a: the paid balance (or a plan) the round asks for, the one top-up that meets it, and each condition
 	 *  missed with its own numbers. */
 	| { kind: 'funds'; min_fen: number; short_fen: number; plan: string | null; missed: FundsMissed }
@@ -22,10 +22,14 @@ export function eggBlock(me: EggMe): EggBlock | null {
 	if (me.blocked === 'low_balance') return { kind: 'low_balance' };
 	if (c.state !== 'running') return { kind: 'ended' };
 	if (poolDry(c)) return { kind: 'pool' };
+	// CE-V11 (owner 2026-12-01 「前一天花过就行」): nothing held and no base draws today, for want of a paid call yesterday.
+	const count = me.count;
+	if (count?.daily.needs_paid_day && count.daily.paid_yesterday === false && count.available <= 0 && !me.checks.some((x) => x.key === 'funds' && !x.ok))
+		return { kind: 'no_base' };
 	if (me.membership === 'joined') return null;
 	const funds = me.checks.find((x) => x.key === 'funds' && !x.ok);
 	if (funds) {
-		const min = funds.min_balance_fen ?? 0;
+		const min = (funds.rule === 'spend' ? funds.min_spend_fen : undefined) ?? funds.min_balance_fen ?? 0;
 		return { kind: 'funds', min_fen: min, short_fen: fundsShortFen(funds), plan: funds.min_plan ?? null, missed: fundsMissed(funds) };
 	}
 	const age = me.checks.find((x) => x.key === 'account_age' && !x.ok);
@@ -60,8 +64,10 @@ export function extraChance(me: EggMe): EggExtraChance {
 	return { kind: 'open', n };
 }
 
-/** CE-E1a: the funds conditions a user misses; both null when the gateway is older than B6 (it gives neither). */
+/** CE-E1a: the funds conditions a user misses; all null when the gateway is older than B6 (it gives none). */
 export interface FundsMissed {
+	/** CE-E1 v3: the real spend of the last `days` days: what it is, and what it misses. */
+	spend?: { now_fen: number; short_fen: number; days: number } | null;
 	/** The wallet balance must stay at the minimum: what it is, and what it misses. */
 	balance: { now_fen: number; short_fen: number } | null;
 	/** What the user topped up themself must reach the minimum: what it is, and what it misses. */
@@ -70,6 +76,12 @@ export interface FundsMissed {
 
 export function fundsMissed(check: EggCheck | undefined): FundsMissed {
 	if (!check || check.ok) return { balance: null, own: null };
+	if (check.rule === 'spend')
+		return {
+			spend: { now_fen: check.spend_fen ?? 0, short_fen: Math.max(1, check.spend_short_fen ?? 1), days: check.spend_days ?? 30 },
+			balance: null,
+			own: null
+		};
 	return {
 		balance:
 			check.balance_ok === false
@@ -86,6 +98,7 @@ export function fundsMissed(check: EggCheck | undefined): FundsMissed {
  *  so ¥19.996 used to come out as 「还差 ¥0.00」). */
 export function fundsShortFen(check: EggCheck | undefined): number {
 	if (!check || check.ok) return 0;
+	if (check.rule === 'spend') return Math.max(1, check.spend_short_fen ?? check.short_fen ?? 1);
 	if (check.short_fen !== undefined) return Math.max(1, check.short_fen);
 	const have = Math.min(check.balance_fen ?? 0, check.own_topup_fen ?? check.balance_fen ?? 0);
 	return Math.max(1, (check.min_balance_fen ?? 0) - have);
