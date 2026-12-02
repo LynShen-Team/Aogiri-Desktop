@@ -1,7 +1,8 @@
 // Sample answers of the 赛博鸡蛋 client API (CE-API-8), for the browser fixtures (`tests/browser`, `?egg`) and
 // for a look at the pages before the gateway serves them (`localStorage['lynshen-cyber-egg-mock']`).
 // `?egg=drawn` (and `?eggChat`) starts with today's card drawn, `?egg=none` with no round running; `&eggDry` with
-// today's pool drawn out (CE-D5; `=last` on the round's last day), `&eggRound=paused|ended` with the round stopped.
+// today's pool drawn out (CE-D5; `=last` on the round's last day), `&eggRound=paused|ended` with the round stopped,
+// `&eggLocked` with the tokens locked for want of real use (CE-E1 v3).
 import type { EggDraw, EggKey, EggListing, EggMe, EggOwnedCard, EggTierRule, EggTopup, EggTrade, EggTradeEvent, EggTrades, Tier } from './api';
 
 const DAY = 86_400_000;
@@ -21,6 +22,7 @@ const params = (() => {
 })();
 const mode = params.has('eggChat') || params.has('eggSeed') ? 'drawn' : (params.get('egg') ?? '');
 const dry = params.get('eggDry');
+const locked = params.has('eggLocked');
 const POOL = 1_000_000_000;
 const CAMPAIGN = 'r1';
 
@@ -111,12 +113,19 @@ function me(): EggMe {
 					},
 		checks: [
 			// ?egg=short: a new account below the round's minimum, as the live gateway answers.
-			mode === 'short' ? { key: 'funds', ok: false, balance_fen: 0, min_balance_fen: 2000, min_plan: 'Sprout', plan: null } : { key: 'funds', ok: true },
+			mode === 'short'
+				? { key: 'funds', ok: false, balance_fen: 0, min_balance_fen: 2000, min_plan: 'Sprout', plan: null }
+				: locked
+					? // &eggLocked: topped up ¥20, no real use: the tokens are locked (CE-E1 v3).
+						{ key: 'funds', ok: true, rule: 'classes', class: 'b', tokens_ok: false, balance_fen: 2000, balance_ok: true, min_balance_fen: 2000, spend_fen: 0, min_spend_fen: 1000, spend_days: 30, spend_ok: false, spend_short_fen: 1000, min_plan: 'Sprout', plan: null }
+					: { key: 'funds', ok: true },
 			{ key: 'account_age', ok: true },
 			{ key: 'one_per_person', ok: true }
 		],
 		membership: mode === 'short' ? 'none' : 'joined',
-		blocked: null,
+		blocked: locked ? 'low_balance' : null,
+		blocked_reason: locked ? 'spend' : null,
+		class: locked ? 'b' : undefined,
 		my_used_tokens: draw ? state.used : 0,
 		key,
 		api_base_url: 'https://api.lynshen.org/new/v1',

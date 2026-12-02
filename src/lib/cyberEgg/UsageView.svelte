@@ -66,7 +66,7 @@
 		<div class="stopped" role="status">
 			<div>
 				<p>{t('eggInfo.usage.blockedSpend')}</p>
-				{#if spendShort}<p>{t('egg.block.tokensLocked', { short: yuan(spendShort.short_fen), days: spendShort.days })}</p>{/if}
+				{#if spendShort}<p>{t('egg.block.unlockRule', { short: yuan(spendShort.short_fen), days: spendShort.days })}</p>{/if}
 			</div>
 		</div>
 	{:else if me.blocked}

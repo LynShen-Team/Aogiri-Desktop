@@ -20,6 +20,7 @@ const egg = {
 		today: {
 			title: '今天',
 			left: '还能用',
+			locked: '暂不可调用',
 			resets: '24:00 清零',
 			hoursLeft: '还有 {h} 小时'
 		},
@@ -156,6 +157,7 @@ const egg = {
 			fundsOrPlan: '开通 {plan} 及以上套餐也可以参加。',
 			fundsPlan: '预存满 ¥{min} 或开通 {plan} 套餐即可参加，还差 ¥{short}。',
 			tokensLocked: 'tokens 暂不可调用：需要真实调用才可解锁（近 {days} 天用自己的余额调用满 ¥10，或持有 Sprout 及以上套餐；还差 ¥{short}）。',
+			unlockRule: '解锁条件：近 {days} 天用自己的余额调用满 ¥10，或持有 Sprout 及以上套餐（还差 ¥{short}）。',
 			no_base: '昨天没有付费调用，今天没有基础次数。今天调用一次，明天就有。',
 			no_free: '钱包余额不到 ¥20，每天没有免费次数；邀请、充值送、别人送的次数照常能抽。',
 			classD: '钱包余额不到 ¥20：每天没有免费抽卡次数，其余照常。',
@@ -236,6 +238,7 @@ const egg = {
 		today: {
 			title: 'Today',
 			left: 'Left',
+			locked: 'Locked',
 			resets: 'Resets at 24:00',
 			hoursLeft: '{h} h left'
 		},
@@ -367,6 +370,7 @@ const egg = {
 			fundsOrPlan: 'The {plan} plan or higher also lets you take part.',
 			fundsPlan: 'Prepay ¥{min} or get the {plan} plan to take part; ¥{short} to go.',
 			tokensLocked: 'Tokens locked: real use unlocks them (¥10 of calls on your own balance in {days} days, or the Sprout plan or higher; ¥{short} to go).',
+			unlockRule: 'To unlock: ¥10 of calls on your own balance in {days} days, or the Sprout plan or higher (¥{short} to go).',
 			no_base: 'No paid call yesterday, so no base draws today. Make one today and tomorrow brings them.',
 			no_free: 'Wallet balance under ¥20: no free draws of a day; invite, top-up and gifted draws still open packs.',
 			classD: 'Wallet balance under ¥20: no free draws of a day; everything else as usual.',

@@ -11,6 +11,7 @@
 	import { egg } from '../store.svelte';
 	import { stackOrder, todayDraws, todayItems, todayTokens } from './today';
 	import { leftText, tokenParts, tokens } from './text';
+	import { lockedShort } from '../eligibility';
 
 	let { me, onDraw }: { me: EggMe; onDraw?: () => void } = $props();
 
@@ -106,7 +107,8 @@
 						{t('eggInfo.usage.from', { tier: t(`eggInfo.tier.${first.card.tier}`), code: TIER_LOOK[first.card.tier].code, name: card?.name ?? '' })}
 					{/if}
 				</p>
-				<p class="label">{t('eggInfo.usage.leftToday')}</p>
+				<!-- CE-E1 v3: locked until real use. -->
+				<p class="label">{t('eggInfo.usage.leftToday')}{#if lockedShort(me)}<span class="locked">{t('egg.today.locked')}</span>{/if}</p>
 				<p class="figure">
 					<span class="n">{figure.number}</span>{#if figure.unit}<span class="u">{figure.unit}</span>{/if}<span class="s">tokens</span>
 				</p>
@@ -270,5 +272,13 @@
 	}
 	.num {
 		font-variant-numeric: tabular-nums;
+	}
+	.locked {
+		margin-left: 8px;
+		padding: 1px 6px;
+		border-radius: 6px;
+		font-size: var(--fs-xs);
+		color: var(--warn);
+		background: color-mix(in srgb, var(--warn) 14%, transparent);
 	}
 </style>

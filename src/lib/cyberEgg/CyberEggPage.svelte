@@ -25,7 +25,7 @@
 	import UsageView from './UsageView.svelte';
 	import RulesModal from './RulesModal.svelte';
 	import { packCards } from './art';
-	import { extraChance } from './eligibility';
+	import { extraChance, lockedShort } from './eligibility';
 
 	let {
 		section = $bindable('draw'),
@@ -113,7 +113,7 @@
 		{#if me?.campaign}
 			<div class="today">
 				<p class="head">{t('egg.today.title')}</p>
-				<p class="line"><span>{t('egg.today.left')}</span><span class="num">{tokensText(egg.remaining, getLocale())}</span></p>
+				<p class="line"><span>{t('egg.today.left')}{#if egg.me && lockedShort(egg.me)}<span class="locked">{t('egg.today.locked')}</span>{/if}</span><span class="num">{tokensText(egg.remaining, getLocale())}</span></p>
 				<div class="meter" aria-hidden="true"><i style:width="{egg.granted > 0 ? (egg.remaining / egg.granted) * 100 : 0}%"></i></div>
 				<p class="foot">
 					<span>{t('egg.today.resets')}</span>
@@ -397,5 +397,10 @@
 	.link:hover {
 		background: var(--surface2);
 		color: var(--text);
+	}
+	.locked {
+		margin-left: 6px;
+		font-size: var(--fs-xs);
+		color: var(--warn);
 	}
 </style>
