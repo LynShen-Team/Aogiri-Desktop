@@ -152,7 +152,7 @@ export interface EggMe {
 	/** CE-V11 (gateway v3): the draws held, and whether the day's base draws wait for a paid call the day before. */
 	count?: {
 		available: number;
-		daily: { draws: number; needs_paid_day?: boolean; paid_yesterday?: boolean; paid_today?: boolean; free_draws_ok?: boolean };
+		daily: { draws: number; free_draws_ok?: boolean };
 	} | null;
 	/** Today's tokens used (every draw of the day counts in the grant). */
 	my_used_tokens: number;

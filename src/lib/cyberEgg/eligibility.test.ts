@@ -119,21 +119,17 @@ describe('CE-E1 v3 (owner 2026-12-02 「应该是A,B,C」): classes', () => {
 
 describe('CE-E1 v3 class D (owner 2026-12-02 「再加一个D」): no free draws, everything else', () => {
 	it('says so when nothing is held, and stays out of the way otherwise', () => {
-		const count = (available: number) => ({ available, daily: { draws: 0, needs_paid_day: true, paid_yesterday: true, free_draws_ok: false } });
+		const count = (available: number) => ({ available, daily: { draws: 0, free_draws_ok: false } });
 		expect(eggBlock(base({ class: 'd', membership: 'joined', count: count(0) }))?.kind).toBe('no_free');
 		expect(eggBlock(base({ class: 'd', membership: 'joined', count: count(2) }))).toBeNull();
+		// A VIP level still brings its draws (the B14 rule).
+		expect(eggBlock(base({ class: 'd', membership: 'joined', count: { available: 0, daily: { draws: 1, free_draws_ok: false } } }))).toBeNull();
 	});
 });
 
-describe('CE-V11 (owner 2026-12-01 「前一天花过就行」): no base draws after a day without a paid call', () => {
-	const count = (daily: Record<string, unknown>, available = 0) => ({ available, daily: { draws: 0, ...daily } });
-
-	it('says so when nothing is held', () => {
-		expect(eggBlock(base({ membership: 'joined', count: count({ needs_paid_day: true, paid_yesterday: false }) }))?.kind).toBe('no_base');
-	});
-	it('stays out of the way while something is held, yesterday was paid, or the round asks nothing', () => {
-		expect(eggBlock(base({ membership: 'joined', count: count({ needs_paid_day: true, paid_yesterday: false }, 2) }))).toBeNull();
-		expect(eggBlock(base({ membership: 'joined', count: count({ needs_paid_day: true, paid_yesterday: true }) }))).toBeNull();
-		expect(eggBlock(base({ membership: 'joined', count: count({ needs_paid_day: false, paid_yesterday: false }) }))).toBeNull();
+describe('owner 2026-12-03: calls never hold the day\'s draws back', () => {
+	it('says nothing about yesterday\'s calls, even from a B15 gateway', () => {
+		const count = { available: 0, daily: { draws: 0, needs_paid_day: true, paid_yesterday: false } };
+		expect(eggBlock(base({ membership: 'joined', count }))).toBeNull();
 	});
 });

@@ -3,7 +3,7 @@
 import type { EggCampaign, EggCheck, EggMe } from './api';
 
 export type EggBlock =
-	| { kind: 'banned' | 'paused' | 'review' | 'refused' | 'linked' | 'low_balance' | 'ended' | 'pool' | 'no_base' | 'no_free' }
+	| { kind: 'banned' | 'paused' | 'review' | 'refused' | 'linked' | 'low_balance' | 'ended' | 'pool' | 'no_free' }
 	/** CE-E1, CE-E1a: the paid balance (or a plan) the round asks for, the one top-up that meets it, and each condition
 	 *  missed with its own numbers. */
 	| { kind: 'funds'; min_fen: number; short_fen: number; plan: string | null; missed: FundsMissed }
@@ -23,13 +23,11 @@ export function eggBlock(me: EggMe): EggBlock | null {
 	if (me.blocked === 'low_balance' && me.blocked_reason !== 'spend') return { kind: 'low_balance' };
 	if (c.state !== 'running') return { kind: 'ended' };
 	if (poolDry(c)) return { kind: 'pool' };
-	// CE-V11 (owner 2026-12-01 「前一天花过就行」): nothing held and no base draws today, for want of a paid call yesterday.
+	// The B14 rule (owner 2026-12-03: calls never hold draws back): a wallet balance under ¥20 and no VIP level give no
+	// free draw of a day, so with nothing held there is nothing to open.
 	const count = me.count;
-	// CE-E1 v3 class D: a wallet balance under ¥20 gives no free draws, so with nothing held there is nothing to open.
-	if (count && count.daily.free_draws_ok === false && count.available <= 0 && !me.checks.some((x) => x.key === 'funds' && !x.ok))
+	if (count && count.daily.free_draws_ok === false && count.daily.draws <= 0 && count.available <= 0 && !me.checks.some((x) => x.key === 'funds' && !x.ok))
 		return { kind: 'no_free' };
-	if (count?.daily.needs_paid_day && count.daily.paid_yesterday === false && count.available <= 0 && !me.checks.some((x) => x.key === 'funds' && !x.ok))
-		return { kind: 'no_base' };
 	if (me.membership === 'joined') return null;
 	const funds = me.checks.find((x) => x.key === 'funds' && !x.ok);
 	if (funds) {

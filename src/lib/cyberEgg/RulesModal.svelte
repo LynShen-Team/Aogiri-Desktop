@@ -72,14 +72,14 @@
 				: funds?.min_plan
 					? t('eggInfo.rule.join', { balance, plan: funds.min_plan, days })
 					: t('eggInfo.rule.joinNoPlan', { balance, days }),
-			// CE-E1 v3 class B, CE-V11 (gateway v3).
+			// CE-E1 v3 class B (tokens locked); the day's free draws keep the B14 rule (owner 2026-12-03).
 			...(funds?.rule === 'classes'
 				? [
 						t('eggInfo.rule.classB', { spend: yuan(funds.min_spend_fen ?? 1000), spendDays: funds.spend_days ?? 30 }),
 						t('eggInfo.rule.classD', { balance })
 					]
 				: []),
-			t(me.count?.daily.needs_paid_day ? 'eggInfo.rule.dailyPaid' : 'eggInfo.rule.daily'),
+			t('eggInfo.rule.daily'),
 			t('eggInfo.rule.pick'),
 			t('eggInfo.rule.expire', { models }),
 			t('eggInfo.rule.meter'),

@@ -569,7 +569,7 @@
 				<p class="sub">{[bonus ? t('egg.result.bonusOpening', { n: me.chances?.available ?? 0 }) : '', pityLine].filter(Boolean).join(' · ')}</p>
 				<!-- CE-E1 v3: the tokens are locked until real use, and what unlocks them. -->
 				{#if locked}<p class="sub warn">{t('egg.block.tokensLocked', { short: yuan(locked.short_fen), days: locked.days })}</p>{/if}
-				{#if me.class === 'd'}<p class="sub warn">{t('egg.block.classD')}</p>{/if}
+				{#if me.class === 'd' && (me.count?.daily.draws ?? 0) <= 0}<p class="sub warn">{t('egg.block.classD')}</p>{/if}
 				{@render chancesLine()}
 			</div>
 			{/if}
