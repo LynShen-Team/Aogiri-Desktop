@@ -11,7 +11,7 @@
 	import Switch from '$lib/ui/Switch.svelte';
 	import type { EggKey, EggMe } from './api';
 	import { egg } from './store.svelte';
-	import { classBShort, fundsMissed, fundsShortFen, yuan } from './eligibility';
+	import { lockedShort, fundsMissed, fundsShortFen, yuan } from './eligibility';
 	import TodayCard from './info/TodayCard.svelte';
 	import KeyCard from './info/KeyCard.svelte';
 	import RotateDialog from './info/RotateDialog.svelte';
@@ -38,7 +38,7 @@
 	const funds = $derived(me.checks.find((check) => check.key === 'funds'));
 	const short = $derived(fundsShortFen(funds));
 	const missed = $derived(fundsMissed(funds));
-	const spendShort = $derived(classBShort(me));
+	const spendShort = $derived(lockedShort(me));
 	const left = $derived(todayTokens(me).left);
 	const first = $derived(todayDraws(me)[0]);
 	/** Today's calls (CE-API-1 `usage`, newest first): those since today's tokens began. */
@@ -62,11 +62,11 @@
 <div class="usage">
 	<!-- CE-E4, CE-K4: why calls are stopped right now, and the one fix. -->
 	{#if me.blocked && me.blocked_reason === 'spend'}
-		<!-- CE-E4 v3 class B: the real spend of the last 30 days is what is missing; a top-up alone doesn't fix it. -->
+		<!-- CE-E4 v3: the tokens are locked until real use; a top-up alone doesn't unlock them. -->
 		<div class="stopped" role="status">
 			<div>
 				<p>{t('eggInfo.usage.blockedSpend')}</p>
-				{#if spendShort}<p>{t('egg.block.classB', { short: yuan(spendShort.short_fen), now: yuan(spendShort.now_fen), days: spendShort.days })}</p>{/if}
+				{#if spendShort}<p>{t('egg.block.tokensLocked', { short: yuan(spendShort.short_fen), days: spendShort.days })}</p>{/if}
 			</div>
 		</div>
 	{:else if me.blocked}

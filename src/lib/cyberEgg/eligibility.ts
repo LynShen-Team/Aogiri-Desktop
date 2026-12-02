@@ -99,10 +99,11 @@ export function fundsShortFen(check: EggCheck | undefined): number {
 	return Math.max(1, (check.min_balance_fen ?? 0) - have);
 }
 
-/** CE-E1 v3 class B: the real spend of the last `days` days, and what it still misses; null outside class B. */
-export function classBShort(me: EggMe): { now_fen: number; short_fen: number; days: number } | null {
-	if (me.class !== 'b') return null;
+/** CE-E1 v3 (owner 2026-12-02 「tokens哪里显示暂不可调用」): while the tokens are locked (no real spend), the real
+ *  spend of the last `days` days and what it still misses; null when they can be used. */
+export function lockedShort(me: EggMe): { now_fen: number; short_fen: number; days: number } | null {
 	const funds = me.checks.find((x) => x.key === 'funds');
+	if (funds?.rule !== 'classes' || funds.tokens_ok !== false) return null;
 	return { now_fen: funds?.spend_fen ?? 0, short_fen: Math.max(1, funds?.spend_short_fen ?? 1), days: funds?.spend_days ?? 30 };
 }
 

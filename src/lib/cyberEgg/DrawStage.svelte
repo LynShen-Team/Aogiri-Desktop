@@ -27,7 +27,7 @@
 	import { getLocale } from '$lib/i18n';
 	import { openWebEgg } from './web';
 	import { egg } from './store.svelte';
-	import { classBShort, eggBlock, extraChance, yuan } from './eligibility';
+	import { lockedShort, eggBlock, extraChance, yuan } from './eligibility';
 
 	type Phase = 'sealed' | 'dealing' | 'fanned' | 'picking' | 'revealing' | 'done';
 	interface Spot {
@@ -66,7 +66,7 @@
 
 	// CE-UI-2: why the pack can't be opened now (an extra pack is never blocked here: the server says).
 	const block = $derived(bonus ? null : eggBlock(me));
-	const classB = $derived(classBShort(me));
+	const locked = $derived(lockedShort(me));
 	const blockText = $derived.by(() => {
 		if (!block) return '';
 		if (block.kind === 'funds') {
@@ -500,8 +500,8 @@
 				<p class="valid">
 					{lapse ? t('egg.result.valid', { left: leftText(draw.expires_at) }) : t('egg.result.validEnded')}
 				</p>
-				<!-- CE-E1 v3 class B: the card came without tokens, and it can't be redeemed. -->
-				{#if draw.no_tokens}<p class="valid warn">{t('egg.result.noTokens')}</p>{/if}
+				<!-- CE-E1 v3: the tokens came, locked until real use. -->
+				{#if locked}<p class="valid warn">{t('egg.result.tokensLocked')}</p>{/if}
 				<!-- The website's row: another pack (or 再抽一次, waiting, with when), and, on the desktop, a conversation on
 				     today's tokens first. -->
 				<div class="actions">
@@ -567,8 +567,8 @@
 					{t(tearHint === 'small' ? 'egg.draw.tearMore' : tearHint === 'edge' ? 'egg.draw.tearEdge' : tearHint === 'slack' ? 'egg.draw.tearSlack' : 'egg.draw.tearHint')}
 				</p>
 				<p class="sub">{[bonus ? t('egg.result.bonusOpening', { n: me.chances?.available ?? 0 }) : '', pityLine].filter(Boolean).join(' · ')}</p>
-				<!-- CE-E1 v3 class B: what its draws lack, and how much real spend is missing. -->
-				{#if classB}<p class="sub warn">{t('egg.block.classB', { short: yuan(classB.short_fen), now: yuan(classB.now_fen), days: classB.days })}</p>{/if}
+				<!-- CE-E1 v3: the tokens are locked until real use, and what unlocks them. -->
+				{#if locked}<p class="sub warn">{t('egg.block.tokensLocked', { short: yuan(locked.short_fen), days: locked.days })}</p>{/if}
 				{#if me.class === 'd'}<p class="sub warn">{t('egg.block.classD')}</p>{/if}
 				{@render chancesLine()}
 			</div>

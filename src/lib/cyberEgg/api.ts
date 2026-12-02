@@ -83,8 +83,6 @@ export interface EggOwnedCard {
 
 /** CE-R1: a draw: the card picked, the four not picked, and when its tokens lapse. */
 export interface EggDraw {
-	/** CE-E1 v3: drawn by a class B player: no tokens, and the card never redeems. */
-	no_tokens?: boolean;
 	card: EggOwnedCard;
 	kind?: 'daily' | 'bonus';
 	others: Array<{ card_id: string; tier: Tier }>;
@@ -135,8 +133,8 @@ export interface EggTierRule {
 }
 
 /** CE-E1 v3: by the wallet balance now (¥20) and the real spend of 30 days (¥10): `a` both, everything; `b` balance
- *  only: draws without tokens, its cards don't redeem, swaps arrive in 7 days; `c` neither: nothing at all; `d` spent
- *  only: everything but the free draws of a day. */
+ *  only and `c` neither: they draw, but their tokens are locked until real use (`c` gets no free draws either); `d`
+ *  spent only: everything but the free draws of a day. */
 export type EggClass = 'a' | 'b' | 'c' | 'd';
 
 /** CE-API-1 `GET /me`: the user's view of the current round. */
