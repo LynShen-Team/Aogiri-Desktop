@@ -883,14 +883,14 @@
 				<CyberEggPage bind:section={eggSection} navWidth={NAV_W} onClose={() => (eggPage = false)} onChat={() => ((eggPage = false), opened.push('egg-chat'))} onTopUp={() => opened.push('egg-topup')} />
 			{/if}
 			{#if settings}
-				<!-- 导入's result: folders added and conversations opened go to `window.__opened`. -->
+				<!-- 导入's result: conversations listed in the sidebar and opened go to `window.__opened`. -->
 				<SettingsPage
 					sessionId={session.id}
 					chat={session.chat}
 					bind:section
 					navWidth={NAV_W}
 					onClose={() => {}}
-					onAddFolders={(paths) => (opened.push(...paths.map((p) => `folder:${p}`)), paths.length)}
+					onImported={(list) => opened.push(...list.map((s) => `listed:${s.engine}:${s.id}`))}
 					onOpenSession={(s) => opened.push(`import:${s.engine}:${s.id}:${s.cwd}`)}
 				/>
 			{/if}

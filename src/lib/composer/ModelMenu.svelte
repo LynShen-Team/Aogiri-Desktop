@@ -19,6 +19,7 @@
 	import { isOpencodeAgent } from '$lib/backends/acp-agents';
 	import { CAPS, NATIVE_BACKEND_IDS, BACKEND_LABELS, type AcpAgentRef, type BackendId } from '$lib/backends';
 	import { builtinAgents, builtinNote, builtinRef, confirmNoApprovals, loadBuiltinAgents, type AcpBuiltin } from '$lib/acpBuiltins.svelte';
+	import { agentChips } from './agentChips';
 	import Segmented from '$lib/ui/Segmented.svelte';
 	import Select from '$lib/ui/Select.svelte';
 	import Switch from '$lib/ui/Switch.svelte';
@@ -155,7 +156,11 @@
 	// and signed in to an account of their own (the session's own always
 	// shows). One agent alone is nothing to switch between, so the section goes.
 	const shownNative = $derived(NATIVE_BACKEND_IDS.filter((id) => id === 'lynshen' || id === chat.backendId || probe[id]?.usable));
-	const canSwitchAgent = $derived(shownNative.length + acpAgents.length + builtins.length > 1);
+	// Built-in and registered agents: the ones that start, then the muted
+	// rest; one program listed once (agentChips).
+	const chips = $derived(agentChips(builtins, acpAgents, chat.backendId === 'acp' ? chat.acpAgentId : undefined));
+	const canSwitchAgent = $derived(shownNative.length + chips.ready.length + chips.unavailable.length > 1);
+	const allMissing = $derived(chips.unavailable.every((a) => a.status === 'missing'));
 	const agentTitle = (id: BackendId) => {
 		const p = probe[id];
 		if (!p) return BACKEND_LABELS[id];
@@ -382,34 +387,43 @@
 						title={agentTitle(id)}
 						onclick={() => pickNative(id)}
 					>
-						<BackendIcon backend={id} size={15} /><span>{BACKEND_LABELS[id]}</span>
+						<BackendIcon backend={id} size={15} /><span class="aname">{BACKEND_LABELS[id]}</span>
 					</button>
 				{/each}
-				{#each builtins as agent (agent.id)}
-					<button
-						class="agent"
-						class:on={chat.backendId === 'acp' && chat.acpAgentId === agent.id}
-						class:miss={agent.status !== 'ready'}
-						disabled={switching || agent.status !== 'ready'}
-						title={builtinTitle(agent)}
-						data-builtin={agent.id}
-						onclick={() => pickBuiltin(agent)}
-					>
-						<BackendIcon backend="acp" agent={agent.id} size={15} /><span>{agent.name}</span>
-						{#if agent.status !== 'ready'}<span class="anote">{builtinNote(agent)}</span>{:else if !agent.approvals}<span class="anote">{t('chat.noApproval')}</span>{/if}
-					</button>
+				{#each chips.ready as c (`${c.kind}:${c.agent.id}`)}
+					{#if c.kind === 'builtin'}
+						{@const agent = c.agent}
+						<button
+							class="agent"
+							class:on={chat.backendId === 'acp' && chat.acpAgentId === agent.id}
+							disabled={switching}
+							title={builtinTitle(agent)}
+							data-builtin={agent.id}
+							onclick={() => pickBuiltin(agent)}
+						>
+							<BackendIcon backend="acp" agent={agent.id} size={15} /><span class="aname">{agent.name}</span>
+						</button>
+					{:else}
+						{@const agent = c.agent}
+						<button
+							class="agent"
+							class:on={chat.backendId === 'acp' && chat.acpAgentId === agent.id}
+							disabled={switching}
+							title={agent.name}
+							onclick={() => pickAcp(agent)}
+						>
+							<BackendIcon backend="acp" size={15} /><span class="aname">{agent.name}</span>
+						</button>
+					{/if}
 				{/each}
-				{#each acpAgents as agent (agent.id)}
-					<button
-						class="agent"
-						class:on={chat.backendId === 'acp' && chat.acpAgentId === agent.id}
-						disabled={switching}
-						title={agent.name}
-						onclick={() => pickAcp(agent)}
-					>
-						<BackendIcon backend="acp" size={15} /><span>{agent.name}</span>
-					</button>
-				{/each}
+				{#if chips.unavailable.length}
+					<div class="agroup">{allMissing ? t('settings.acp.notInstalled') : t('chat.agentsUnavailable')}</div>
+					{#each chips.unavailable as agent (agent.id)}
+						<button class="agent miss" disabled title={builtinTitle(agent)} data-builtin={agent.id}>
+							<BackendIcon backend="acp" agent={agent.id} size={15} /><span class="aname">{agent.name}</span>
+						</button>
+					{/each}
+				{/if}
 			</section>
 		{/if}
 	{:else if routeRow}
@@ -547,20 +561,21 @@
 		padding: 2px;
 		border-top: 1px solid var(--hairline);
 	}
+	/* One grid of same-width chips: the agents that start, then the ones
+	   that cannot under a quiet label. */
 	.agents {
-		display: flex;
-		flex-wrap: wrap;
+		display: grid;
+		grid-template-columns: repeat(auto-fill, minmax(104px, 1fr));
 		gap: 4px;
 		padding: 2px;
 	}
 	.agent {
 		display: inline-flex;
-		flex: 1 1 auto;
 		align-items: center;
-		justify-content: center;
 		gap: 6px;
+		min-width: 0;
 		min-height: 32px;
-		padding: 0 10px;
+		padding: 0 8px;
 		border: none;
 		border-radius: var(--r-sm);
 		background: none;
@@ -572,6 +587,14 @@
 		transition:
 			background var(--t-fast) var(--ease-out),
 			color var(--t-fast) var(--ease-out);
+	}
+	.agent :global(svg) {
+		flex-shrink: 0;
+	}
+	.aname {
+		min-width: 0;
+		overflow: hidden;
+		text-overflow: ellipsis;
 	}
 	.agent:hover:not(:disabled) {
 		background: var(--surface2);
@@ -587,8 +610,11 @@
 	}
 	.agent.miss {
 		color: var(--dim2);
+		opacity: 0.7;
 	}
-	.anote {
+	.agroup {
+		grid-column: 1 / -1;
+		padding: 6px 8px 0;
 		color: var(--dim2);
 		font-size: var(--fs-2xs);
 	}

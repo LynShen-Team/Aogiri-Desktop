@@ -30,7 +30,6 @@
 		bySource,
 		defaultPicks,
 		folderName,
-		importedFolders,
 		isPath,
 		openableImports,
 		mcpKey,
@@ -54,10 +53,11 @@
 	import SettingsRow from './SettingsRow.svelte';
 
 	let {
-		onAddFolders,
+		onImported,
 		onOpenSession
 	}: {
-		onAddFolders?: (paths: string[]) => number;
+		/** Lists what a run brought over in the sidebar, under its projects. */
+		onImported?: (sessions: OpenableImport[]) => void;
 		/** Opens a conversation the run brought over, in its project. */
 		onOpenSession?: (session: OpenableImport) => void;
 	} = $props();
@@ -71,8 +71,6 @@
 	let running = $state(false);
 	let runError = $state('');
 	let summary = $state<RunSummary | null>(null);
-	let folders = $state<string[]>([]);
-	let foldersAdded = $state(false);
 	/** What the last run brought over that opens from here. */
 	let openable = $state<OpenableImport[]>([]);
 	/** Rows shown at once; the rest are in the projects' history. */
@@ -141,7 +139,6 @@
 		running = true;
 		runError = '';
 		summary = null;
-		foldersAdded = false;
 		openable = [];
 		try {
 			const picked = scanned.sessions.filter((s) => picks[sessionKey(s)]);
@@ -157,8 +154,8 @@
 			for (const s of copies) outcomes.push(await copyInOpencode(s));
 			const servers = await addServers(scanned.mcp.filter((m) => !m.present && picks[mcpKey(m)]));
 			summary = summarize(outcomes, servers);
-			folders = importedFolders(outcomes);
 			openable = openableImports(outcomes);
+			onImported?.(openable);
 		} catch (e) {
 			runError = String(e);
 		} finally {
@@ -189,11 +186,6 @@
 		} catch (e) {
 			return { ...outcome, status: 'failed', cwd_exists: false, error: String(e) };
 		}
-	}
-
-	function addFolders() {
-		onAddFolders?.(folders);
-		foldersAdded = true;
 	}
 
 	const date = (ms: number) => (ms ? new Date(ms).toLocaleDateString() : '');
@@ -410,15 +402,6 @@
 						{/if}
 					</div>
 				{/if}
-				{#if folders.length && onAddFolders}
-					<div class="folders">
-						{#if foldersAdded}
-							<span class="done">{t('settings.import.foldersAdded')}</span>
-						{:else}
-							<Button size="sm" onclick={addFolders}>{t('settings.import.addFolders', { n: folders.length })}</Button>
-						{/if}
-					</div>
-				{/if}
 			</div>
 		{/if}
 	</SettingsSection>
@@ -585,11 +568,6 @@
 		margin-top: 6px;
 		color: var(--dim);
 	}
-	.folders {
-		display: flex;
-		align-items: center;
-		gap: 8px;
-	}
 	.opened {
 		display: flex;
 		flex-direction: column;
@@ -617,10 +595,6 @@
 		flex: 1;
 	}
 	.omore {
-		font-size: var(--fs-xs);
-		color: var(--dim);
-	}
-	.done {
 		font-size: var(--fs-xs);
 		color: var(--dim);
 	}

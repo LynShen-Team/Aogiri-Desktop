@@ -112,7 +112,7 @@
 	import ChatPane, { type ChatPaneApi, type ProviderOption } from '$lib/ChatPane.svelte';
 	import SettingsPage from '$lib/settings/SettingsPage.svelte';
 	import type { SectionKey } from '$lib/settings/nav';
-	import { folderName, type OpenableImport } from '$lib/agentImport';
+	import { type OpenableImport } from '$lib/agentImport';
 	import Welcome from '$lib/welcome/Welcome.svelte';
 	import { GREETING_SEEN_KEY, SETUP_DONE_KEY, firstRunStart, greetingDue } from '$lib/welcome/flow';
 	import Greeting from '$lib/welcome/Greeting.svelte';
@@ -1342,27 +1342,21 @@
 		projectChromeFor = { id: p.id, x: ev.clientX, y: ev.clientY };
 	}
 
-	/** Settings → 导入: the folders of imported conversations become projects
-	 *  (without a chat; their conversations are in the project's 历史). */
-	function addImportedFolders(paths: string[]): number {
-		let added = 0;
-		for (const path of paths) {
-			if (store.userProjects.some((p) => normPath(p.path) === normPath(path))) continue;
-			store.addProjectShell({ id: store.uid(), name: folderName(path), path });
-			added++;
-		}
-		return added;
+	/** Settings → 导入: what a run brought over is listed in the sidebar,
+	 *  under the project of its folder (added when there is none). */
+	function listImported(sessions: OpenableImport[]) {
+		store.listImported(sessions);
 	}
-	/** A conversation 导入 brought over, opened in its project: the folder is
-	 *  added to the sidebar first when it is not there. */
+	/** A conversation 导入 brought over, opened from the result: it is
+	 *  listed in its project already (listImported). */
 	function openImportedSession(s: OpenableImport) {
-		addImportedFolders([s.cwd]);
-		const project = store.userProjects.find((p) => normPath(p.path) === normPath(s.cwd));
-		if (!project) return;
+		store.listImported([s]);
+		const listed = store.allSessions.find((x) => x.chat.sessionId === s.id);
+		if (!listed) return;
 		showSettings = false;
 		showHome = false;
 		projectPageId = null;
-		store.openSaved(project, s.id, s.title, s.engine);
+		store.activeId = listed.id;
 	}
 	async function addProject() {
 		const path = await open({ directory: true, title: t('shell.pickDirTitle') });
@@ -2159,7 +2153,7 @@
 					onAuthChange={refreshAuth}
 					onAccountLogout={afterAccountLogout}
 					onFeedback={() => (showFeedback = true)}
-					onAddFolders={addImportedFolders}
+					onImported={listImported}
 					onOpenSession={openImportedSession}
 					project={activeProject && !activeProject.chats ? activeProject.path : ''}
 					sessions={store.allSessions}

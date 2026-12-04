@@ -8,6 +8,7 @@ import { catalogOffers, draftModel, toolModeKey } from './draftModel';
 import { draftProvider, loadToolProviders, toolProviderConfigs } from './toolProviders.svelte';
 import { gatewayCatalog } from './models/catalogStore.svelte';
 import { chatFolderName } from './chatFolder';
+import { folderName, sameFolder } from './agentImport';
 import { savedEmpty } from './savedEmpty';
 import { DaemonError, type EngineSpec } from './daemon';
 import { canHandOffToTui, isValidResumeSessionId } from './tuiHandoff';
@@ -1143,6 +1144,28 @@ export class SessionStore {
 		if (project.worktree) p.worktree = project.worktree;
 		this.setProjectChrome(p, project);
 		this.projects.push(p);
+	}
+
+	/** Settings → 导入: lists the conversations a run brought over in the
+	 *  sidebar, each under the project of its folder (the folder is added as
+	 *  a project when there is none). Listed dormant, newest import first:
+	 *  the engine starts when one is opened. One already listed stays as it is.
+	 *  Returns how many were listed. */
+	listImported(items: { id: string; title: string; cwd: string; engine: BackendId }[]): number {
+		let listed = 0;
+		for (const item of [...items].reverse()) {
+			if (!isValidResumeSessionId(item.id) || !item.cwd) continue;
+			if (this.allSessions.some((s) => s.chat.sessionId === item.id)) continue;
+			let project = this.userProjects.find((p) => !p.home && sameFolder(p.path, item.cwd));
+			if (!project) {
+				this.addProjectShell({ id: this.uid(), name: folderName(item.cwd), path: item.cwd });
+				project = this.userProjects.find((p) => !p.home && sameFolder(p.path, item.cwd));
+				if (!project) continue;
+			}
+			this.listDormant(project, { session: item.id, title: item.title, engine: item.engine }, undefined, true);
+			listed++;
+		}
+		return listed;
 	}
 
 	/** Explicit rename; the daemon keeps it over its own titles. A draft's
