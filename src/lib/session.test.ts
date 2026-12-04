@@ -1904,6 +1904,32 @@ describe('forks and worktree sessions (B09)', () => {
 	});
 });
 
+describe('imported conversations (Settings → 导入)', () => {
+	it('lists them in the sidebar under the project of their folder, without starting them', async () => {
+		const store = new SessionStore();
+		await store.restore([{ id: 'g', name: '游戏', path: 'E:\\游戏', tabs: [] } as SavedProject]);
+		const n = store.listImported([
+			{ id: 'claude-a1', title: '关卡编辑器', cwd: 'e:/游戏/', engine: 'claude' },
+			{ id: 'codex-b2', title: '弓箭模组', cwd: 'E:\\BowModWork', engine: 'codex' }
+		]);
+		expect(n).toBe(2);
+		const game = store.userProjects.find((p) => p.name === '游戏')!;
+		expect(game.sessions.map((s) => [s.chat.sessionId, s.chat.title, s.backendId, s.dormant])).toEqual([
+			['claude-a1', '关卡编辑器', 'claude', true]
+		]);
+		// A folder that is no project yet becomes one.
+		const bow = store.userProjects.find((p) => p.path === 'E:\\BowModWork')!;
+		expect(bow.name).toBe('BowModWork');
+		expect(bow.sessions.map((s) => s.chat.sessionId)).toEqual(['codex-b2']);
+		expect(hostSession).not.toHaveBeenCalled();
+		// Kept across a restart, as a listed (dormant) tab.
+		expect(store.serialize().find((p) => p.name === '游戏')!.tabs?.map((t) => t.sid)).toEqual(['claude-a1']);
+		// Importing again lists nothing twice.
+		expect(store.listImported([{ id: 'claude-a1', title: '关卡编辑器', cwd: 'E:\\游戏', engine: 'claude' }])).toBe(0);
+		expect(game.sessions).toHaveLength(1);
+	});
+});
+
 describe('a new Claude Code conversation runs the model it shows', () => {
 	beforeEach(() => {
 		const items = new Map<string, string>();

@@ -243,13 +243,15 @@ export function openableImports(outcomes: ImportOutcome[]): OpenableImport[] {
 	return out;
 }
 
-/** Folders of the conversations a run brought over that still exist: the
- *  projects to show them under. */
-export function importedFolders(outcomes: ImportOutcome[]): string[] {
-	const out: string[] = [];
-	for (const o of outcomes) {
-		if (o.kind !== 'session' || o.status === 'failed' || !o.cwd || !o.cwd_exists) continue;
-		if (!out.includes(o.cwd)) out.push(o.cwd);
-	}
-	return out;
+/** One folder, however the tools wrote it: `\` or `/`, a trailing
+ *  separator, and on Windows (a drive letter or a `\\server` share) any
+ *  case. Claude Code, Codex and the folder picker each spell `E:\游戏`
+ *  their own way (`e:\游戏`, `E:/游戏/`). */
+export function sameFolder(a: string, b: string): boolean {
+	const norm = (p: string) => p.replace(/\\/g, '/').replace(/\/+$/, '') || '/';
+	const x = norm(a);
+	const y = norm(b);
+	if (x === y) return true;
+	const windows = (p: string) => /^[A-Za-z]:(\/|$)/.test(p) || p.startsWith('//');
+	return windows(x) && windows(y) && x.toLowerCase() === y.toLowerCase();
 }

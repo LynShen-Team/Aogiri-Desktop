@@ -4,7 +4,7 @@ import {
 	bySource,
 	defaultPicks,
 	folderName,
-	importedFolders,
+	sameFolder,
 	isPath,
 	openableImports,
 	mcpKey,
@@ -211,18 +211,6 @@ describe('summarize', () => {
 		]);
 	});
 
-	it('lists the folders of imported conversations that still exist, once each', () => {
-		expect(
-			importedFolders([
-				outcome(),
-				outcome({ key: 's2', status: 'existing' }),
-				outcome({ key: 's3', cwd: '/p/gone', cwd_exists: false }),
-				outcome({ key: 's4', status: 'failed', cwd: '/p/c' }),
-				outcome({ key: 's5', cwd: '/p/b' }),
-				outcome({ kind: 'skill', cwd: null })
-			])
-		).toEqual(['/p/a', '/p/b']);
-	});
 });
 
 describe('opening what a run brought over (ticket #35)', () => {
@@ -286,5 +274,19 @@ describe('what the scan could not read', () => {
 			expect(isPath(path), path).toBe(true);
 		}
 		for (const name of ['figma', 'document-skills', 'c:plugin']) expect(isPath(name), name).toBe(false);
+	});
+});
+
+describe('sameFolder', () => {
+	it('matches one folder however the tools spelled it', () => {
+		expect(sameFolder('E:\\游戏', 'e:/游戏/')).toBe(true);
+		expect(sameFolder('E:\\BowModWork\\', 'E:\\BowModWork')).toBe(true);
+		expect(sameFolder('\\\\nas\\Share\\x', '//NAS/share/x')).toBe(true);
+		expect(sameFolder('/Users/u/游戏/', '/Users/u/游戏')).toBe(true);
+	});
+	it('keeps case apart where folders are case-sensitive', () => {
+		expect(sameFolder('/Users/u/Game', '/Users/u/game')).toBe(false);
+		expect(sameFolder('E:\\游戏', 'E:\\游戏2')).toBe(false);
+		expect(sameFolder('/', '/')).toBe(true);
 	});
 });

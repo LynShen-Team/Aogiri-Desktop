@@ -153,7 +153,7 @@
 		onAuthChange,
 		onAccountLogout,
 		onFeedback,
-		onAddFolders,
+		onImported,
 		onOpenSession,
 		project = '',
 		sessions = []
@@ -171,8 +171,8 @@
 		onAccountLogout?: () => void;
 		/** Open 反馈问题. */
 		onFeedback?: () => void;
-		/** Show these folders as projects in the sidebar (导入); how many were new. */
-		onAddFolders?: (paths: string[]) => number;
+		/** List the conversations 导入 brought over in the sidebar, under their projects. */
+		onImported?: (sessions: OpenableImport[]) => void;
 		/** Open a conversation 导入 brought over, in its project (added if needed). */
 		onOpenSession?: (session: OpenableImport) => void;
 		/** The open project's root ('' for none): 权限与沙箱 lists its entries first. */
@@ -1608,7 +1608,7 @@
 				{:else if current === 'acp'}
 					<AcpSection />
 				{:else if current === 'import'}
-					<ImportSection {onAddFolders} {onOpenSession} />
+					<ImportSection {onImported} {onOpenSession} />
 				{:else if current === 'remote'}
 					<RemoteSection onSignIn={() => { section = 'account'; editing = '__monoize__'; }} />
 				{:else if current === 'chat'}

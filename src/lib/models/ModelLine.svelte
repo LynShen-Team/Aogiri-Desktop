@@ -1,6 +1,7 @@
 <script lang="ts">
 	// One model in a picker: its vendor mark, the full name (it wraps rather
-	// than cut off what tells two models apart), the quiet facts line, a 6px
+	// than cut off what tells two models apart; the one-line quick switcher
+	// keeps it on its line and lets the facts give way), the quiet facts line, a 6px
 	// dot for a model that is unstable or unavailable, the pin, and the check
 	// on the model in use. The list around it owns the keyboard (the search
 	// field keeps focus; this row is its active descendant).
@@ -70,7 +71,7 @@
 	tabindex="-1"
 	{id}
 	aria-selected={item.active}
-	title={tipOf(item)}
+	title={compact ? `${item.name}\n${tipOf(item)}` : tipOf(item)}
 	onclick={() => onPick(item)}
 	onmousemove={onHover}
 >
@@ -134,9 +135,21 @@
 	.mline.compact .pop-check {
 		margin-top: 0;
 	}
+	/* One line: the name is never broken mid-word (an ellipsis when the
+	   row is narrow); the facts give way first, down to their first word. */
+	.mline.compact .pop-txt {
+		flex: 1 1 auto;
+		min-width: 40%;
+	}
+	.mline.compact .name {
+		overflow: hidden;
+		overflow-wrap: normal;
+		text-overflow: ellipsis;
+		white-space: nowrap;
+	}
 	.aside {
-		flex-shrink: 0;
-		max-width: 40%;
+		flex: 0 4 auto;
+		min-width: 3.5em;
 		overflow: hidden;
 		color: var(--dim2);
 		font-size: var(--fs-xs);
