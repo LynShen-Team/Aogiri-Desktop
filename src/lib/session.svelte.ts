@@ -235,7 +235,16 @@ export class SessionStore {
 			}, delay);
 			return;
 		}
-		chat.messages.push({ kind: 'error', text: t('shell.startFail', { msg: String(e) }) });
+		// The same failure as the last start: it fails the same way every
+		// time (a program that exits at once, a bad config), so it is shown
+		// once and not retried; the restart button tries again.
+		const failure = String(e);
+		if (failure === chat.lastStartFailure) {
+			chat.messages.push({ kind: 'error', text: t('shell.startFailRepeated') });
+			return;
+		}
+		chat.lastStartFailure = failure;
+		chat.messages.push({ kind: 'error', text: t('shell.startFail', { msg: failure }) });
 		// Out of retries: held messages wait for a manual restart.
 		if (!s || s.surface === 'tui' || chat.restarts >= 3) return;
 		setTimeout(() => {
@@ -1366,7 +1375,10 @@ export class SessionStore {
 		}
 		s.chat.restartWindowStart = now;
 		if (spend) s.chat.restarts++;
-		if (force) s.chat.daemonRetries = 0;
+		if (force) {
+			s.chat.daemonRetries = 0;
+			s.chat.lastStartFailure = null;
+		}
 		s.chat.engineState = 'connecting';
 		const text = force
 			? t('shell.restarting')

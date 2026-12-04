@@ -1289,6 +1289,7 @@ const shell = {
 		claudeYoloRefused: 'Claude Code 没有进入全自动模式（可能被策略禁用），已按它当前的模式继续',
 		autoRestartingWhy: '引擎已退出（{reason}），正在自动重启…',
 		restartExhausted: '引擎多次退出，已暂停自动重启。点「重启引擎」重试。',
+		startFailRepeated: '再次因同样的原因无法启动，已停止自动重启。点「重启引擎」重试。',
 		switchingTo: '正在切换到 {provider} · {model}…'
 	},
 	en: {
@@ -2565,6 +2566,7 @@ const shell = {
 		claudeYoloRefused: 'Claude Code did not enter full-auto mode (a policy may forbid it); continuing in its current mode',
 		autoRestartingWhy: 'Engine exited ({reason}), auto-restarting…',
 		restartExhausted: 'Engine exited repeatedly; auto-restart paused. Click "Restart engine" to retry.',
+		startFailRepeated: 'The engine failed to start again for the same reason; auto-restart stopped. Click "Restart engine" to retry.',
 		switchingTo: 'Switching to {provider} · {model}…'
 	}
 };
