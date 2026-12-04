@@ -3,7 +3,7 @@
 import type { EggCampaign, EggCheck, EggMe } from './api';
 
 export type EggBlock =
-	| { kind: 'banned' | 'paused' | 'review' | 'refused' | 'linked' | 'low_balance' | 'ended' | 'pool' }
+	| { kind: 'banned' | 'paused' | 'review' | 'refused' | 'linked' | 'low_balance' | 'ended' | 'pool' | 'no_free' }
 	/** CE-E1, CE-E1a: the paid balance (or a plan) the round asks for, the one top-up that meets it, and each condition
 	 *  missed with its own numbers. */
 	| { kind: 'funds'; min_fen: number; short_fen: number; plan: string | null; missed: FundsMissed }
@@ -19,9 +19,15 @@ export function eggBlock(me: EggMe): EggBlock | null {
 	if (me.membership === 'review') return { kind: 'review' };
 	if (me.membership === 'refused') return { kind: 'refused' };
 	if (me.checks.some((x) => x.key === 'one_per_person' && !x.ok)) return { kind: 'linked' };
-	if (me.blocked === 'low_balance') return { kind: 'low_balance' };
+	// CE-E1 v3: class B (real spend under ¥10) still draws, without tokens; only class C is kept out.
+	if (me.blocked === 'low_balance' && me.blocked_reason !== 'spend') return { kind: 'low_balance' };
 	if (c.state !== 'running') return { kind: 'ended' };
 	if (poolDry(c)) return { kind: 'pool' };
+	// The B14 rule (owner 2026-12-03: calls never hold draws back): a wallet balance under ¥20 and no VIP level give no
+	// free draw of a day, so with nothing held there is nothing to open.
+	const count = me.count;
+	if (count && count.daily.free_draws_ok === false && count.daily.draws <= 0 && count.available <= 0 && !me.checks.some((x) => x.key === 'funds' && !x.ok))
+		return { kind: 'no_free' };
 	if (me.membership === 'joined') return null;
 	const funds = me.checks.find((x) => x.key === 'funds' && !x.ok);
 	if (funds) {
@@ -89,6 +95,14 @@ export function fundsShortFen(check: EggCheck | undefined): number {
 	if (check.short_fen !== undefined) return Math.max(1, check.short_fen);
 	const have = Math.min(check.balance_fen ?? 0, check.own_topup_fen ?? check.balance_fen ?? 0);
 	return Math.max(1, (check.min_balance_fen ?? 0) - have);
+}
+
+/** CE-E1 v3 (owner 2026-12-02 「tokens哪里显示暂不可调用」): while the tokens are locked (no real spend), the real
+ *  spend of the last `days` days and what it still misses; null when they can be used. */
+export function lockedShort(me: EggMe): { now_fen: number; short_fen: number; days: number } | null {
+	const funds = me.checks.find((x) => x.key === 'funds');
+	if (funds?.rule !== 'classes' || funds.tokens_ok !== false) return null;
+	return { now_fen: funds?.spend_fen ?? 0, short_fen: Math.max(1, funds?.spend_short_fen ?? 1), days: funds?.spend_days ?? 30 };
 }
 
 /** Fen as yuan for a sentence: 2000 → "20", 1250 → "12.50". */

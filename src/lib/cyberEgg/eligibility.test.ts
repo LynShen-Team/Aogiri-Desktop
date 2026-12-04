@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { EggMe } from './api';
-import { eggBlock, extraChance, fundsMissed, fundsShortFen, yuan } from './eligibility';
+import { lockedShort, eggBlock, extraChance, fundsMissed, fundsShortFen, yuan } from './eligibility';
 
 const base = (over: Partial<EggMe> = {}): EggMe =>
 	({
@@ -97,5 +97,39 @@ describe('CE-E1a: the funds block names each missed condition', () => {
 		const check = { key: 'funds' as const, ok: false, min_balance_fen: 2000, balance_fen: 2000, own_topup_fen: 3500 };
 		expect(fundsMissed(check)).toEqual({ balance: null, own: null });
 		expect(fundsShortFen(check)).toBe(1);
+	});
+});
+
+describe('CE-E1 v3 (owner 2026-12-02 「应该是A,B,C」): classes', () => {
+	const funds = { key: 'funds' as const, ok: true, rule: 'classes' as const, class: 'b' as const, tokens_ok: false, spend_fen: 680, min_spend_fen: 1000, spend_days: 30, spend_ok: false, spend_short_fen: 320, balance_fen: 3500, own_topup_ok: true, own_topup_short_fen: 0, min_balance_fen: 2000, balance_ok: true, short_fen: 0 };
+
+	it('a locked player still opens a pack, and says what unlocks the tokens', () => {
+		const me = base({ class: 'b', membership: 'joined', blocked: 'low_balance', blocked_reason: 'spend', checks: [funds, { key: 'account_age', ok: true }, { key: 'one_per_person', ok: true }] });
+		expect(eggBlock(me)).toBeNull();
+		expect(lockedShort(me)).toEqual({ now_fen: 680, short_fen: 320, days: 30 });
+	});
+	it('class C is kept out with what is missing of its wallet balance', () => {
+		const c = { ...funds, ok: false, class: 'c' as const, balance_fen: 500, balance_ok: false, balance_short_fen: 1500, short_fen: 1500 };
+		const me = base({ class: 'c', checks: [c, { key: 'account_age', ok: true }, { key: 'one_per_person', ok: true }] });
+		expect(eggBlock(me)).toEqual({ kind: 'funds', min_fen: 2000, short_fen: 1500, plan: null, missed: { balance: { now_fen: 500, short_fen: 1500 }, own: null } });
+		expect(eggBlock(base({ class: 'c', membership: 'joined', blocked: 'low_balance', blocked_reason: 'prepaid' }))?.kind).toBe('low_balance');
+		expect(lockedShort(me)).toEqual({ now_fen: 680, short_fen: 320, days: 30 });
+	});
+});
+
+describe('CE-E1 v3 class D (owner 2026-12-02 「再加一个D」): no free draws, everything else', () => {
+	it('says so when nothing is held, and stays out of the way otherwise', () => {
+		const count = (available: number) => ({ available, daily: { draws: 0, free_draws_ok: false } });
+		expect(eggBlock(base({ class: 'd', membership: 'joined', count: count(0) }))?.kind).toBe('no_free');
+		expect(eggBlock(base({ class: 'd', membership: 'joined', count: count(2) }))).toBeNull();
+		// A VIP level still brings its draws (the B14 rule).
+		expect(eggBlock(base({ class: 'd', membership: 'joined', count: { available: 0, daily: { draws: 1, free_draws_ok: false } } }))).toBeNull();
+	});
+});
+
+describe('owner 2026-12-03: calls never hold the day\'s draws back', () => {
+	it('says nothing about yesterday\'s calls, even from a B15 gateway', () => {
+		const count = { available: 0, daily: { draws: 0, needs_paid_day: true, paid_yesterday: false } };
+		expect(eggBlock(base({ membership: 'joined', count }))).toBeNull();
 	});
 });

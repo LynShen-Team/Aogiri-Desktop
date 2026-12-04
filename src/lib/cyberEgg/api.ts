@@ -46,6 +46,16 @@ export interface EggCheck {
 	own_topup_ok?: boolean;
 	own_topup_short_fen?: number;
 	short_fen?: number;
+	/** CE-E1 v3 (gateway, owner 2026-12-02 「应该是A,B,C」): `classes` when the class comes from own top-ups (¥20: out
+	 *  of C) and the real spend of the last `spend_days` days (¥10: A). Absent from an older gateway. */
+	rule?: 'classes';
+	class?: EggClass;
+	tokens_ok?: boolean;
+	spend_fen?: number;
+	min_spend_fen?: number;
+	spend_days?: number;
+	spend_ok?: boolean;
+	spend_short_fen?: number;
 	/** A plan that counts instead of the balance (null: none does), and the user's own. */
 	min_plan?: string | null;
 	plan?: string | null;
@@ -122,6 +132,11 @@ export interface EggTierRule {
 	weight_bp: number;
 }
 
+/** CE-E1 v3: by the wallet balance now (¥20) and the real spend of 30 days (¥10): `a` both, everything; `b` balance
+ *  only and `c` neither: they draw, but their tokens are locked until real use (`c` gets no free draws either); `d`
+ *  spent only: everything but the free draws of a day. */
+export type EggClass = 'a' | 'b' | 'c' | 'd';
+
 /** CE-API-1 `GET /me`: the user's view of the current round. */
 export interface EggMe {
 	campaign: EggCampaign | null;
@@ -130,6 +145,15 @@ export interface EggMe {
 	membership: 'none' | 'joined' | 'review' | 'refused';
 	/** CE-E4: paused because the paid balance fell below the minimum. */
 	blocked: 'low_balance' | null;
+	/** CE-E4 v3: why the campaign key is stopped: own top-ups under ¥20 or real spend under ¥10. */
+	blocked_reason?: 'prepaid' | 'spend' | null;
+	/** CE-E1 v3: the player's class (absent from an older gateway). */
+	class?: EggClass;
+	/** CE-V11 (gateway v3): the draws held, and whether the day's base draws wait for a paid call the day before. */
+	count?: {
+		available: number;
+		daily: { draws: number; free_draws_ok?: boolean };
+	} | null;
 	/** Today's tokens used (every draw of the day counts in the grant). */
 	my_used_tokens: number;
 	key: EggKey | null;
