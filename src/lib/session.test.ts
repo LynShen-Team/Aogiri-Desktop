@@ -395,6 +395,33 @@ describe('SessionStore lifecycle', () => {
 		expect(s.chat.messages.some((m) => m.kind === 'error' && m.text.includes('cannot start codex'))).toBe(true);
 	});
 
+	it('an engine that fails to start the same way again is not restarted again', async () => {
+		vi.useFakeTimers();
+		const exit1 = 'Error: codex stopped (exit code 1) without saying why.\nRan: codex.cmd app-server\nIn: E:\\';
+		vi.mocked(hostSession).mockRejectedValue(new Error(exit1));
+		const store = new SessionStore();
+		const p = proj();
+		store.projects.push(p);
+		const id = store.addSession(p, undefined, 'codex');
+		begin(id);
+		const s = p.sessions[0]!;
+		await vi.advanceTimersByTimeAsync(60_000);
+		// The start and one retry; the same failure again stops there.
+		expect(vi.mocked(hostSession).mock.calls.length).toBe(2);
+		const errors = s.chat.messages.filter((m) => m.kind === 'error').map((m) => m.text);
+		expect(errors).toHaveLength(2);
+		expect(errors[0]).toContain('exit code 1');
+		expect(errors[1]).toContain('已停止自动重启');
+		// The restart button tries again, and shows the failure again.
+		store.restartSession(id, true);
+		await vi.advanceTimersByTimeAsync(0);
+		expect(vi.mocked(hostSession).mock.calls.length).toBe(3);
+		expect(s.chat.messages.filter((m) => m.kind === 'error').at(-1)!.text).toContain('exit code 1');
+		vi.mocked(hostSession).mockReset();
+		vi.mocked(hostSession).mockResolvedValue(undefined);
+		vi.useRealTimers();
+	});
+
 	it.each(['lynshen', 'claude'] as const)(
 		'a %s session keeps retrying an unreachable daemon without spending its crash budget',
 		async (backend) => {

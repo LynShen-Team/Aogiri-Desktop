@@ -1235,6 +1235,8 @@ export class ChatState {
 	/** Hosted: consecutive failed attempts to reach the daemon (see
 	 *  SessionStore#engineFailed); reset with the crash budget. */
 	daemonRetries = 0;
+	/** The last start failure, as shown: the same one again is not retried. */
+	lastStartFailure: string | null = null;
 	// Set when a claude --resume target isn't found: the next restart must NOT
 	// resume the same doomed id (it would crash-loop). One-shot — consumed by the
 	// store's restartSession, which then comes up fresh.
@@ -3054,6 +3056,7 @@ export class ChatState {
 					this.restarts = 0;
 					this.restartWindowStart = null;
 					this.daemonRetries = 0;
+					this.lastStartFailure = null;
 				}
 				if (!this.busy) {
 					this.retry = null;
