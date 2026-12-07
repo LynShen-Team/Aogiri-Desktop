@@ -14,6 +14,27 @@ const CONNECT_TIMEOUT: Duration = Duration::from_secs(10);
 /// 上次成功的域名下标（失败切换后更新）。
 static BASE_INDEX: AtomicUsize = AtomicUsize::new(0);
 
+/// A CDN's own error page in front of the gateway: a 502/503/504/52x/530
+/// that is not the gateway's JSON. The gateway answers its own errors in
+/// JSON, which the other domain would only repeat; a page means the domain
+/// failed, and the other one is tried as for a network failure.
+pub(crate) fn is_cdn_error_page(status: u16, content_type: &str) -> bool {
+    matches!(status, 502..=504 | 520..=527 | 530) && !content_type.to_ascii_lowercase().contains("json")
+}
+
+/// The same URL on the other gateway domain (www ↔ api), or None for a URL
+/// on neither.
+pub(crate) fn twin_url(url: &str) -> Option<String> {
+    let on = |host: &str| {
+        url.strip_prefix(host)
+            .filter(|rest| rest.is_empty() || rest.starts_with('/') || rest.starts_with('?'))
+    };
+    if let Some(rest) = on(BASES[0]) {
+        return Some(format!("{}{rest}", BASES[1]));
+    }
+    on(BASES[1]).map(|rest| format!("{}{rest}", BASES[0]))
+}
+
 fn session_path() -> PathBuf {
     crate::lynshen_dir().join("monoize-session.json")
 }
@@ -98,6 +119,9 @@ fn api_call_status(
                     message: e.to_string(),
                     code: None,
                 });
+            }
+            Err(ureq::Error::Status(status, resp)) if is_cdn_error_page(status, resp.content_type()) => {
+                last_network_err = format!("{}: HTTP {status}", BASES[index]);
             }
             Err(ureq::Error::Status(status, resp)) => {
                 // 网关有应答（含 401/409 等业务错误）：透出错误信息，不切换域名。
@@ -225,6 +249,9 @@ pub(crate) fn gateway_key_bytes(
                     ));
                 }
                 return Ok((kind, bytes));
+            }
+            Err(ureq::Error::Status(status, resp)) if is_cdn_error_page(status, resp.content_type()) => {
+                last_network_err = format!("{}: HTTP {status}", BASES[index]);
             }
             Err(ureq::Error::Status(status, resp)) => {
                 BASE_INDEX.store(index, Ordering::Relaxed);
@@ -767,6 +794,20 @@ pub fn monoize_marketplace() -> Result<Value, String> {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn a_cdn_error_page_fails_over_and_the_gateways_own_errors_do_not() {
+        assert!(is_cdn_error_page(502, "text/html"));
+        assert!(is_cdn_error_page(522, "text/plain"));
+        assert!(is_cdn_error_page(504, ""));
+        assert!(!is_cdn_error_page(503, "application/json"));
+        assert!(!is_cdn_error_page(500, "text/html"));
+        assert!(!is_cdn_error_page(401, "text/html"));
+        assert_eq!(twin_url("https://www.lynshen.org/v1").as_deref(), Some("https://api.lynshen.org/v1"));
+        assert_eq!(twin_url("https://api.lynshen.org").as_deref(), Some("https://www.lynshen.org"));
+        assert_eq!(twin_url("https://www.lynshen.org.example.com/v1"), None);
+        assert_eq!(twin_url("https://api.openai.com/v1"), None);
+    }
+
     use super::*;
 
     const HASH: &str = "24401ae4dace2b94ffa466898373967a78f2b066a98891c8f94b41590cef7cdd";

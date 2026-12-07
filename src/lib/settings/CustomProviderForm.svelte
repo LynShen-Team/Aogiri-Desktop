@@ -11,7 +11,7 @@
 	import Segmented from '$lib/ui/Segmented.svelte';
 	import Notice from '$lib/ui/Notice.svelte';
 	import { effortLabel } from '$lib/composer/effort';
-	import { anthropicV1Suggestion, requestUrl } from '$lib/providers/endpoint';
+	import { anthropicV1Suggestion, backupHost, gatewayRoutes, requestUrl } from '$lib/providers/endpoint';
 	import { diffModel } from '$lib/providers/overrides';
 	import { configureModel, knownFromListed, mergeKnown, modelFromListed, staysThinking, type KnownModel } from '$lib/providers/discovery';
 	import type { ListedModel } from '$lib/protocol';
@@ -115,6 +115,12 @@
 	// built-in provider's empty field is its built-in URL.
 	const baseUrl = $derived(form.base_url.trim() || (builtin ? (builtinDefaults?.base_url ?? '') : ''));
 	const shownUrl = $derived(validBaseUrl(baseUrl) ? requestUrl(form.format, baseUrl) : '');
+	// The LynShen gateway (the desktop's monoize): the engine picks the
+	// format by model, the configured one for the models that are neither
+	// Claude nor OpenAI's; and every LynShen address has a backup node.
+	const gateway = $derived(form.id.trim() === 'monoize');
+	const routes = $derived(gateway && shownUrl ? gatewayRoutes(form.format, baseUrl) : null);
+	const backup = $derived(shownUrl ? backupHost(baseUrl) : null);
 	const v1Url = $derived(shownUrl ? anthropicV1Suggestion(form.format, baseUrl) : null);
 
 	// 获取可用模型: the endpoint's list, the names picked to add, and a
@@ -298,7 +304,7 @@
 			{#if providerErrors.id}<span class="np-err" role="alert">{err(providerErrors.id)}</span>{/if}
 		</div>
 		<div class="np-f">
-			<span class="cap">{t('settings.custom.format')}</span>
+			<span class="cap">{gateway ? t('settings.custom.formatOther') : t('settings.custom.format')}</span>
 			<Segmented bind:value={form.format} options={formats} />
 		</div>
 	</div>
@@ -309,7 +315,15 @@
 			<TextField bind:value={form.base_url} mono placeholder={builtin ? builtinDefaults?.base_url : 'https://api.example.com/v1'} />
 		</label>
 		{#if providerErrors.base_url}<span class="np-err" role="alert">{err(providerErrors.base_url)}</span>{/if}
-		{#if shownUrl}<span class="np-hint" data-testid="request-url">{t('settings.custom.requestUrl')} <span class="url">{shownUrl}</span></span>{/if}
+		{#if routes}
+			<span class="np-hint routes" data-testid="gateway-routes">
+				<span>{t('settings.custom.requestUrl')}</span>
+				<span class="route"><span>Claude</span><span class="url">{routes.claude}</span></span>
+				<span class="route"><span>GPT</span><span class="url">{routes.gpt}</span></span>
+				<span class="route"><span>{t('settings.custom.otherModels')}</span><span class="url">{routes.other}</span></span>
+			</span>
+		{:else if shownUrl}<span class="np-hint" data-testid="request-url">{t('settings.custom.requestUrl')} <span class="url">{shownUrl}</span></span>{/if}
+		{#if backup}<span class="np-hint" data-testid="backup-node">{t('settings.custom.backupNode')} <span class="url">{backup}</span></span>{/if}
 		{#if builtin && builtinDefaults && baseUrl !== builtinDefaults.base_url}
 			<span class="np-hint">{t('settings.builtin.defaultUrl')} <span class="url">{builtinDefaults.base_url}</span></span>
 		{/if}
@@ -519,6 +533,15 @@
 		font-family: var(--font-mono);
 		color: var(--dim);
 		overflow-wrap: anywhere;
+	}
+	.routes {
+		display: flex;
+		flex-direction: column;
+	}
+	.route {
+		display: grid;
+		grid-template-columns: 64px minmax(0, 1fr);
+		gap: 8px;
 	}
 	.v1 {
 		display: flex;

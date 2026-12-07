@@ -3,6 +3,8 @@
 // 0.7.0), so the settings can show the real request URL under the Base URL
 // field:
 // - agent-core `config.rs` `normalize_base_url` (the stored base URL);
+// - agent-core `llm.rs` `protocol_in` (the gateway's format per model) and
+//   `providers.rs` `is_openai_model` / `GATEWAY_TWIN_HOSTS` (LynShen CLI 0.8.18);
 // - llm-provider-kit `lib.rs` `Protocol::resolve` (format names);
 // - llm-provider-kit `transport.rs` `endpoint` and the URL builders it calls:
 //   `responses.rs` `responses_url` / `codex_responses_url` /
@@ -92,4 +94,47 @@ export function anthropicV1Suggestion(format: string, baseUrl: string): string |
 	if ((parsed.pathname !== '/' && parsed.pathname !== '') || parsed.search || parsed.hash) return null;
 	if (isOfficialAnthropic(base)) return null;
 	return `${base}/v1`;
+}
+
+/** The LynShen gateway's two names, www (through the CDN) and api (the
+ *  server itself): the engine sends a request whose host does not answer to
+ *  the other one (`GATEWAY_TWIN_HOSTS`). */
+export const GATEWAY_HOSTS = ['https://www.lynshen.org', 'https://api.lynshen.org'] as const;
+
+/** The backup node of a base URL on the gateway (the other name), or null
+ *  for any other host. */
+export function backupHost(baseUrl: string): string | null {
+	const url = normalizeBaseUrl(baseUrl);
+	const [www, api] = GATEWAY_HOSTS;
+	const on = (host: string) => url === host || url.startsWith(`${host}/`) || url.startsWith(`${host}?`);
+	if (on(www)) return api;
+	if (on(api)) return www;
+	return null;
+}
+
+/** `providers::is_openai_model`: gpt-*, chatgpt-*, the o-series (o1,
+ *  o3-pro, o4-mini…) and the Codex models. */
+export function isOpenAiModel(model: string): boolean {
+	const name = model.trim().toLowerCase().split('/').pop() ?? '';
+	return /^(gpt-|chatgpt-|codex-)/.test(name) || name.includes('-codex') || /^o\d+(-|$)/.test(name);
+}
+
+/** `protocol_in` for the desktop's gateway provider (`monoize`): Claude over
+ *  Anthropic Messages, OpenAI models over Responses, the rest in `format`.
+ *  (A model whose endpoint the gateway refuses moves to Chat Completions
+ *  while the engine runs; that is not known here.) */
+export function gatewayFormat(format: string, model: string): WireFormat {
+	if (model.startsWith('claude-')) return 'anthropic';
+	if (isOpenAiModel(model)) return 'responses';
+	return resolveFormat(format, model);
+}
+
+/** Where the gateway's requests go, by kind of model, for its settings. */
+export function gatewayRoutes(format: string, baseUrl: string): { claude: string; gpt: string; other: string; backup: string | null } {
+	return {
+		claude: requestUrl('anthropic', baseUrl),
+		gpt: requestUrl('responses', baseUrl),
+		other: requestUrl(format, baseUrl),
+		backup: backupHost(baseUrl)
+	};
 }
