@@ -278,13 +278,16 @@ try {
   // The LynShen gateway (Monoize) picks the endpoint by model (agent-core
   // protocol_in): the catalog says so, and its form shows where Claude, GPT
   // and the other models go, and the backup node (GATEWAY_TWIN_HOSTS).
-  await page.goto(base);
-  await settingsTab(page, '模型', '提供商');
-  await page.locator('#set-provider-add').click();
-  const gatewayRow = page.getByRole('dialog').getByRole('button').filter({hasText:'Monoize'}).first();
+  // A new computer (its own storage): the gateway is not added yet.
+  const gp = await browser.newPage();
+  gp.on('pageerror', e => errors.push(e.message));
+  await gp.goto(base);
+  await settingsTab(gp, '模型', '提供商');
+  await gp.locator('#set-provider-add').click();
+  const gatewayRow = gp.getByRole('dialog').getByRole('button').filter({hasText:'Monoize'}).first();
   await expect(gatewayRow).toContainText('按模型选择协议');
   await gatewayRow.click();
-  const gatewayForm = page.getByRole('dialog');
+  const gatewayForm = gp.getByRole('dialog');
   const route = (i) => gatewayForm.getByTestId('gateway-routes').locator('.route').nth(i);
   await expect(route(0)).toHaveText(/^Claude\s*https:\/\/www\.lynshen\.org\/v1\/messages$/);
   await expect(route(1)).toHaveText(/^GPT\s*https:\/\/www\.lynshen\.org\/v1\/responses$/);
@@ -294,8 +297,9 @@ try {
   await expect(gatewayForm.getByText('其他模型的端点格式')).toBeVisible();
   await gatewayForm.getByRole('button',{name:'Responses',exact:true}).click();
   await expect(route(2)).toHaveText(/^其他模型\s*https:\/\/www\.lynshen\.org\/v1\/responses$/);
-  await page.keyboard.press('Escape');
+  await gp.keyboard.press('Escape');
   await expect(gatewayForm).toHaveCount(0);
+  await gp.close();
   // A provider of one's own (提供商 → 添加 → 手动配置): the form checks the
   // base URL, token counts and input kinds; each model keeps its window,
   // output cap, thinking, effort tiers and input kinds; 编辑 reopens them.

@@ -1666,6 +1666,7 @@ fn send_to_gateway_twin(
 /// `{base_url}/chat/completions`. The API key is read from auth.json's
 /// providers.<provider> (may be empty for keyless local gateways).
 #[tauri::command(async)]
+#[allow(clippy::result_large_err)] // the requests' ureq::Error, passed through as is
 fn generate_text(
     provider: String,
     base_url: String,
