@@ -25,7 +25,7 @@
 	import UsageView from './UsageView.svelte';
 	import RulesModal from './RulesModal.svelte';
 	import { packCards } from './art';
-	import { extraChance, lockedShort } from './eligibility';
+	import { extraChance, heldLater, lockedShort } from './eligibility';
 
 	let {
 		section = $bindable('draw'),
@@ -48,6 +48,8 @@
 	let marketIntent = $state<{ list?: string; missing?: number } | null>(null);
 	/** Extra packs opened this visit (CE-H2): each one is a fresh stage. */
 	let bonusRound = $state(0);
+	/** A stage the gateway refused a draw on starts again from the `me` read after it. */
+	let stageRound = $state(0);
 	const me = $derived(egg.me);
 	const lapse = $derived(left(egg.resetsAt, egg.now));
 	const album = $derived.by(() => {
@@ -56,20 +58,26 @@
 		const have = new Set(egg.cards.filter((c) => c.period === me.pack.period).map((c) => c.card_id));
 		return `${have.size}/${cards.length}`;
 	});
+	// 抽卡's line: after today's pack, the extra draws it can still open (CE-H2), else what waits (the funds rule,
+	// 00:00); before it, whether a pack opens. Counted from what the gateway can draw now (eligibility.ts usable).
+	const drawMeta = $derived.by(() => {
+		if (!me?.campaign) return '';
+		if (me.today) {
+			const chance = extraChance(me);
+			if (chance.kind === 'open') return t('egg.result.chancesLeft', { n: chance.n });
+			const later = heldLater(me);
+			if (later.needsFunds > 0) return t('egg.nav.needsFunds', { n: later.needsFunds });
+			if (later.tomorrow > 0) return t('egg.nav.tomorrow', { n: later.tomorrow });
+			return t('egg.nav.drawn');
+		}
+		return egg.canDraw ? t('egg.nav.canDraw') : '';
+	});
 	const items = $derived([
 		{
 			id: 'draw' as const,
 			icon: EggIcon,
 			label: t('egg.nav.draw'),
-			meta: !me?.campaign
-				? ''
-				: egg.canDraw
-					? t('egg.nav.canDraw')
-					: me.today && extraChance(me).kind === 'open'
-						? t('egg.result.chancesLeft', { n: me.chances?.available ?? 0 })
-						: me.today
-							? t('egg.nav.drawn')
-							: ''
+			meta: drawMeta
 		},
 		{ id: 'album' as const, icon: CardsIcon, label: t('egg.nav.album'), meta: album },
 		{ id: 'market' as const, icon: ArrowsLeftRightIcon, label: t('egg.nav.market'), meta: egg.waiting ? t('egg.nav.requests', { n: egg.waiting }) : '' },
@@ -138,12 +146,17 @@
 				</header>
 				<div class="content">
 					{#if section === 'draw'}
-						{#key `${me.campaign.id}:${bonusRound}`}
+						{#key `${me.campaign.id}:${bonusRound}:${stageRound}`}
 							<DrawStage
 								{me}
 								now={egg.now}
 								bonus={bonusRound > 0}
 								onBonus={() => (bonusRound += 1)}
+								onRefused={() => {
+									// Back to today's result (or the pack, not drawn yet) with what the gateway holds now.
+									bonusRound = 0;
+									stageRound += 1;
+								}}
 								onDrawn={(answer) => {
 									egg.me = answer.me;
 									if (answer.secret) egg.secret = answer.secret;

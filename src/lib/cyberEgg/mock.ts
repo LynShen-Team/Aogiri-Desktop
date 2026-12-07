@@ -3,6 +3,9 @@
 // `?egg=drawn` (and `?eggChat`) starts with today's card drawn, `?egg=none` with no round running; `&eggDry` with
 // today's pool drawn out (CE-D5; `=last` on the round's last day), `&eggRound=paused|ended` with the round stopped,
 // `&eggLocked` with the tokens locked for want of real use (CE-E1 v3).
+// A v2 gateway (CE-V3 `me.count`): `&eggCount=<n>` holds n chances (after today's pack with `=drawn`); `&eggStale` sends
+// CE-H3's figure frozen at 3 after the CE-V9 carry while nothing is held (owner 2026-12-07); `&eggRefuse` answers a
+// draw 409 `cyber_egg_no_chance` and holds nothing from then on.
 import type { EggDraw, EggKey, EggListing, EggMe, EggOwnedCard, EggTierRule, EggTopup, EggTrade, EggTradeEvent, EggTrades, Tier } from './api';
 
 const DAY = 86_400_000;
@@ -23,6 +26,10 @@ const params = (() => {
 const mode = params.has('eggChat') || params.has('eggSeed') ? 'drawn' : (params.get('egg') ?? '');
 const dry = params.get('eggDry');
 const locked = params.has('eggLocked');
+const stale = params.has('eggStale');
+const refuse = params.has('eggRefuse');
+const heldParam = params.get('eggCount');
+const v2 = heldParam !== null || stale;
 const POOL = 1_000_000_000;
 const CAMPAIGN = 'r1';
 
@@ -72,7 +79,7 @@ const TODAY: Omit<EggDraw, 'expires_at'> = {
 	]
 };
 
-const state = { drawn: mode === 'drawn', used: 17_820_000, trades: null as EggTrades | null, listings: null as EggListing[] | null };
+const state = { drawn: mode === 'drawn', used: 17_820_000, trades: null as EggTrades | null, listings: null as EggListing[] | null, refused: false };
 
 function today(): EggDraw | null {
 	return state.drawn ? { ...TODAY, expires_at: nextReset() } : null;
@@ -149,7 +156,16 @@ function me(): EggMe {
 			{ period: 2, state: 'upcoming' },
 			{ period: 3, state: 'upcoming' }
 		],
-		chances: { enabled: true, available: params.has('eggChances') ? 2 : 0 },
+		chances: { enabled: true, available: stale ? 3 : params.has('eggChances') ? 2 : 0 },
+		count: v2
+			? {
+					available: state.refused ? 0 : Number(heldParam ?? 0),
+					needs_funds: 0,
+					keep_max: 7,
+					tomorrow: { at: nextReset(), total: 1, over: 0 },
+					daily: { draws: 1, free_draws_ok: true }
+				}
+			: undefined,
 		// ?eggSet=claimed: this player has claimed the 集齐 reward (rank 7, the cash still held).
 		sets: [
 			{
@@ -282,6 +298,10 @@ export async function mockCall<T>(method: string, path: string, body?: unknown):
 			case 'GET me':
 				return me();
 			case `POST ${CAMPAIGN}/draw`:
+				if (refuse) {
+					state.refused = true;
+					throw JSON.stringify({ status: 409, code: 'cyber_egg_no_chance', message: 'no chance left' });
+				}
 				state.drawn = true;
 				state.used = 0;
 				return { me: me(), draw: today(), secret: null };

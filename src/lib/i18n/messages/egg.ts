@@ -14,6 +14,9 @@ const egg = {
 			usage: '调用',
 			canDraw: '今天可抽',
 			drawn: '明天再来',
+			// CE-V3: after today's pack, chances held that can't open one now.
+			needsFunds: '{n} 次需满足条件后可用',
+			tomorrow: '明天 +{n} 次',
 			requests: '{n} 个请求',
 			sidebarCan: '可抽'
 		},
@@ -67,6 +70,10 @@ const egg = {
 			badgeBoth: '个人保底 · 全服第 {n} 抽',
 			chancesLeft: '还有 {n} 次额外机会',
 			bonusOpening: '本包消耗 1 次额外机会（剩余 {n} 次）',
+			// CE-V3 (gateway v2): no chance left to draw now, and what waits (eligibility.ts heldLater).
+			noneLeft: '抽卡次数用完了',
+			needsFunds: '{n} 次需满足条件后可用',
+			tomorrow: '明天 0:00 +{n} 次（还剩 {left}）',
 			// CE-H2: extra chances held while no pack can be opened (eligibility.ts extraChance).
 			waitDryLast: '今日奖池已抽完，本期今天结束',
 			waitPaused: '活动暂停中，额外机会留着，恢复后可用',
@@ -170,7 +177,8 @@ const egg = {
 			banned: '账号因退款已停用赛博鸡蛋。',
 			paused: '本期抽卡暂停，等待审核。',
 			ended: '这一期没有在进行。',
-			pool: '今日奖池已抽完，明天 0:00 再来。'
+			pool: '今日奖池已抽完，明天 0:00 再来。',
+			no_chance: '没有可用的抽卡次数了。'
 		},
 		picker: {
 			group: '赛博鸡蛋',
@@ -231,6 +239,8 @@ const egg = {
 			usage: 'Usage',
 			canDraw: 'Ready today',
 			drawn: 'Back tomorrow',
+			needsFunds: '{n} wait for the requirements',
+			tomorrow: '+{n} tomorrow',
 			requests: '{n} requests',
 			sidebarCan: 'Ready'
 		},
@@ -282,6 +292,9 @@ const egg = {
 			badgeBoth: 'Personal pity · server draw #{n}',
 			chancesLeft: '{n} extra draws left',
 			bonusOpening: 'Extra draw · {n} left',
+			noneLeft: 'No draws left',
+			needsFunds: '{n} draws wait for the requirements',
+			tomorrow: '+{n} at 0:00 tomorrow ({left} left)',
 			waitDryLast: "Today's pool is drawn out and this round ends today",
 			waitPaused: 'The event is paused · your extra draws wait until it resumes',
 			waitEnded: 'This round has ended'
@@ -382,7 +395,8 @@ const egg = {
 			banned: 'Cyber Egg is stopped for this account after a refund.',
 			paused: 'Draws are paused in this round pending review.',
 			ended: 'This round is not running.',
-			pool: "Today's pool is empty. Come back after 0:00."
+			pool: "Today's pool is empty. Come back after 0:00.",
+			no_chance: 'No draws left to open a pack.'
 		},
 		picker: {
 			group: 'Cyber Egg',
