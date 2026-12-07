@@ -275,6 +275,31 @@ try {
   await page.getByRole('button',{name:'在浏览器中授权 ChatGPT / Codex'}).click();
   await expect(page.getByRole('button',{name:'重新打开授权页面'})).toBeVisible();
   assert.ok(await page.evaluate(() => window.__calls.some(c => c.command === 'provider_oauth_start' && c.args.provider === 'openai-codex')));
+  // The LynShen gateway (Monoize) picks the endpoint by model (agent-core
+  // protocol_in): the catalog says so, and its form shows where Claude, GPT
+  // and the other models go, and the backup node (GATEWAY_TWIN_HOSTS).
+  // A new computer (its own storage): the gateway is not added yet.
+  const gp = await browser.newPage();
+  gp.on('pageerror', e => errors.push(e.message));
+  await gp.goto(base);
+  await settingsTab(gp, '模型', '提供商');
+  await gp.locator('#set-provider-add').click();
+  const gatewayRow = gp.getByRole('dialog').getByRole('button').filter({hasText:'Monoize'}).first();
+  await expect(gatewayRow).toContainText('按模型选择协议');
+  await gatewayRow.click();
+  const gatewayForm = gp.getByRole('dialog');
+  const route = (i) => gatewayForm.getByTestId('gateway-routes').locator('.route').nth(i);
+  await expect(route(0)).toHaveText(/^Claude\s*https:\/\/www\.lynshen\.org\/v1\/messages$/);
+  await expect(route(1)).toHaveText(/^GPT\s*https:\/\/www\.lynshen\.org\/v1\/responses$/);
+  await expect(route(2)).toHaveText(/^其他模型\s*https:\/\/www\.lynshen\.org\/v1\/chat\/completions$/);
+  await expect(gatewayForm.getByTestId('backup-node')).toHaveText('备用节点 https://api.lynshen.org');
+  await expect(gatewayForm.getByTestId('request-url')).toHaveCount(0);
+  await expect(gatewayForm.getByText('其他模型的端点格式')).toBeVisible();
+  await gatewayForm.getByRole('button',{name:'Responses',exact:true}).click();
+  await expect(route(2)).toHaveText(/^其他模型\s*https:\/\/www\.lynshen\.org\/v1\/responses$/);
+  await gp.keyboard.press('Escape');
+  await expect(gatewayForm).toHaveCount(0);
+  await gp.close();
   // A provider of one's own (提供商 → 添加 → 手动配置): the form checks the
   // base URL, token counts and input kinds; each model keeps its window,
   // output cap, thinking, effort tiers and input kinds; 编辑 reopens them.
@@ -336,6 +361,8 @@ try {
   await expect(requestUrl).toHaveCount(0);
   await field('Base URL').fill('https://www.lynshen.org');
   await expect(requestUrl).toHaveText('请求地址 https://www.lynshen.org/responses');
+  // Any LynShen address has the other one as its backup node.
+  await expect(providerForm.getByTestId('backup-node')).toHaveText('备用节点 https://api.lynshen.org');
   await expect(providerForm.getByRole('button',{name:/^改用 /})).toHaveCount(0);
   await providerForm.getByRole('button',{name:'Anthropic',exact:true}).click();
   await expect(requestUrl).toHaveText('请求地址 https://www.lynshen.org/anthropic/v1/messages');

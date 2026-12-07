@@ -30,9 +30,14 @@
 		);
 	});
 	// Built-in providers may speak a protocol the label table doesn't name.
+	// The LynShen gateway's is picked by model (agent-core `protocol_in`).
 	const PROTOCOLS = new Set(['responses', 'anthropic', 'chat']);
-	const protocolLabel = (protocol: string) =>
-		PROTOCOLS.has(protocol) ? t(`settings.catalog.protocol.${protocol}`) : protocol;
+	const protocolLabel = (provider: CatalogProvider) =>
+		provider.id === 'monoize'
+			? t('settings.catalog.protocol.byModel')
+			: PROTOCOLS.has(provider.protocol)
+				? t(`settings.catalog.protocol.${provider.protocol}`)
+				: provider.protocol;
 </script>
 
 <div class="catalog">
@@ -51,7 +56,7 @@
 					</span>
 					{#if provider.description}<span class="catalog-description">{provider.description}</span>{/if}
 					<span class="catalog-meta">
-						{protocolLabel(provider.protocol)}{#if provider.models.length} · {t('settings.catalog.modelCount', { count: provider.models.length })}{/if}
+						{protocolLabel(provider)}{#if provider.models.length} · {t('settings.catalog.modelCount', { count: provider.models.length })}{/if}
 					</span>
 				</span>
 			</button>

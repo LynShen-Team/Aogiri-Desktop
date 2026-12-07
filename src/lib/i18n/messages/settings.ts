@@ -792,8 +792,11 @@ const settings = {
 			providerId: 'Provider ID',
 			providerIdPlaceholder: '例如 my-llm',
 			format: '端点格式',
+			formatOther: '其他模型的端点格式',
 			baseUrl: 'Base URL',
 			requestUrl: '请求地址',
+			otherModels: '其他模型',
+			backupNode: '备用节点',
 			bareHost: '只填了域名：Anthropic 格式会在后面加上 /anthropic/v1/messages，多数中转站（包括 LynShen）不支持这个路径。地址一般要以 /v1 结尾。',
 			useV1: '改用 {url}',
 			apiKey: 'API key',
@@ -886,7 +889,8 @@ const settings = {
 			protocol: {
 				responses: 'Responses',
 				anthropic: 'Anthropic Messages',
-				chat: 'Chat Completions'
+				chat: 'Chat Completions',
+				byModel: '按模型选择协议'
 			}
 		},
 		chat: {
@@ -2254,8 +2258,11 @@ const settings = {
 			providerId: 'Provider ID',
 			providerIdPlaceholder: 'e.g. my-llm',
 			format: 'Endpoint format',
+			formatOther: 'Endpoint format of the other models',
 			baseUrl: 'Base URL',
 			requestUrl: 'Requests go to',
+			otherModels: 'Other models',
+			backupNode: 'Backup node',
 			bareHost: 'This is only a host. The Anthropic format adds /anthropic/v1/messages to it, a path most relays (LynShen too) do not serve. The address usually ends in /v1.',
 			useV1: 'Use {url}',
 			apiKey: 'API key',
@@ -2348,7 +2355,8 @@ const settings = {
 			protocol: {
 				responses: 'Responses',
 				anthropic: 'Anthropic Messages',
-				chat: 'Chat Completions'
+				chat: 'Chat Completions',
+				byModel: 'Protocol by model'
 			}
 		},
 		chat: {

@@ -1640,12 +1640,33 @@ fn transcribe_audio(
         .ok_or_else(|| format!("Could not parse transcription response: {response}"))
 }
 
+/// Sends to `base` and, when it is a LynShen gateway domain that failed (no
+/// connection, a CDN error page), once more to the other domain, as the
+/// engine does (its backup node: www ↔ api).
+#[allow(clippy::result_large_err)] // ureq::Error, passed through as is
+fn send_to_gateway_twin(
+    base: &str,
+    send: impl Fn(&str) -> Result<ureq::Response, ureq::Error>,
+) -> Result<ureq::Response, ureq::Error> {
+    let result = send(base);
+    let failed = match &result {
+        Err(ureq::Error::Transport(_)) => true,
+        Err(ureq::Error::Status(status, resp)) => monoize_auth::is_cdn_error_page(*status, resp.content_type()),
+        Ok(_) => false,
+    };
+    match monoize_auth::twin_url(base) {
+        Some(twin) if failed => send(&twin),
+        _ => result,
+    }
+}
+
 /// One-shot LLM text generation (no agent, no chat pollution) — used for AI
 /// commit messages / PR text. `format` selects the wire protocol: "anthropic"
 /// posts to `{base_url}/messages`, anything else posts OpenAI-compatible
 /// `{base_url}/chat/completions`. The API key is read from auth.json's
 /// providers.<provider> (may be empty for keyless local gateways).
 #[tauri::command(async)]
+#[allow(clippy::result_large_err)] // the requests' ureq::Error, passed through as is
 fn generate_text(
     provider: String,
     base_url: String,
@@ -1674,17 +1695,18 @@ fn generate_text(
             "system": system,
             "messages": [{ "role": "user", "content": prompt }],
         });
-        let mut req = ureq::post(&format!("{base}/messages"))
-            .timeout(std::time::Duration::from_secs(90))
-            .set("anthropic-version", "2023-06-01");
-        if provider == "monoize" {
-            req = crate::device_header::apply(req);
-        }
-        if !key.is_empty() {
-            req = req.set("x-api-key", &key);
-        }
-        let resp = req
-            .send_json(body)
+        let resp = send_to_gateway_twin(base, |base| {
+            let mut req = ureq::post(&format!("{base}/messages"))
+                .timeout(std::time::Duration::from_secs(90))
+                .set("anthropic-version", "2023-06-01");
+            if provider == "monoize" {
+                req = crate::device_header::apply(req);
+            }
+            if !key.is_empty() {
+                req = req.set("x-api-key", &key);
+            }
+            req.send_json(body.clone())
+        })
             .map_err(|e| match e {
                 ureq::Error::Status(code, r) => status_err(code, r),
                 other => other.to_string(),
@@ -1707,16 +1729,17 @@ fn generate_text(
         ],
         "temperature": 0.3,
     });
-    let mut req =
-        ureq::post(&format!("{base}/chat/completions")).timeout(std::time::Duration::from_secs(90));
-    if provider == "monoize" {
-        req = crate::device_header::apply(req);
-    }
-    if !key.is_empty() {
-        req = req.set("Authorization", &format!("Bearer {key}"));
-    }
-    let resp = req
-        .send_json(body)
+    let resp = send_to_gateway_twin(base, |base| {
+        let mut req =
+            ureq::post(&format!("{base}/chat/completions")).timeout(std::time::Duration::from_secs(90));
+        if provider == "monoize" {
+            req = crate::device_header::apply(req);
+        }
+        if !key.is_empty() {
+            req = req.set("Authorization", &format!("Bearer {key}"));
+        }
+        req.send_json(body.clone())
+    })
         .map_err(|e| match e {
             ureq::Error::Status(code, r) => status_err(code, r),
             other => other.to_string(),
