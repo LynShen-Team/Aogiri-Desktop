@@ -20,6 +20,7 @@
 	import { TIER_LOOK, cardById, type Tier as CardTier } from './art';
 	import type { TearHint } from './card/pack-engine';
 	import { playDeal, playFlip, playReveal, playRustle } from './card/sound';
+	import { GatewayError } from '$lib/protocol';
 	import { eggApi, eggErrorText, type EggDraw, type EggMe } from './api';
 
 	type EggPicked = { me: EggMe; draw: EggDraw; secret: string | null };
@@ -27,7 +28,7 @@
 	import { getLocale } from '$lib/i18n';
 	import { openWebEgg } from './web';
 	import { egg } from './store.svelte';
-	import { lockedShort, eggBlock, extraChance, yuan } from './eligibility';
+	import { bonusBlock, extraDraws, heldLater, lockedShort, eggBlock, extraChance, usable, yuan } from './eligibility';
 
 	type Phase = 'sealed' | 'dealing' | 'fanned' | 'picking' | 'revealing' | 'done';
 	interface Spot {
@@ -49,6 +50,7 @@
 		onDrawn,
 		onChat,
 		onBonus,
+		onRefused,
 		onTopUp
 	}: {
 		me: EggMe;
@@ -60,12 +62,21 @@
 		onChat: () => void;
 		/** Open another pack with an extra chance (offered under the result while some are left). */
 		onBonus?: () => void;
+		/** The gateway refused the draw for want of a chance (409 `cyber_egg_no_chance`) or of eligibility (403
+		 *  `cyber_egg_not_eligible`): `me` has been read again; leave this stage for one built from it. */
+		onRefused?: () => void;
 		/** The fix for a balance below the round's minimum: the app's store. */
 		onTopUp?: () => void;
 	} = $props();
 
-	// CE-UI-2: why the pack can't be opened now (an extra pack is never blocked here: the server says).
-	const block = $derived(bonus ? null : eggBlock(me));
+	// CE-UI-2: why the pack can't be opened now; an extra pack only while a chance it can draw is held (owner
+	// 2026-12-07: five cards dealt on a count the gateway no longer had, then 「没有可用的额外机会了」).
+	const block = $derived(bonus ? bonusBlock(me) : eggBlock(me));
+	/** The extra draws the gateway can open now (eligibility.ts usable), for the badge and the button; a bonus stage's own
+	 *  line counts every usable chance (eligibility.ts bonusBlock). */
+	const extra = $derived(extraDraws(me));
+	/** Chances held that can't open a pack now: the funds rule's, and 00:00's. */
+	const later = $derived(heldLater(me));
 	const locked = $derived(lockedShort(me));
 	const blockText = $derived.by(() => {
 		if (!block) return '';
@@ -87,6 +98,7 @@
 		}
 		if (block.kind === 'age')
 			return block.at ? t('egg.block.ageOn', { days: block.days, date: new Date(block.at).toLocaleDateString() }) : t('egg.block.age', { days: block.days });
+		if (block.kind === 'no_chance') return [t('egg.block.no_chance'), laterLine].filter(Boolean).join(' ');
 		return t(`egg.block.${block.kind}`);
 	});
 
@@ -98,6 +110,14 @@
 		const l = left(at, now);
 		return !l ? t('egg.result.leftM', { m: 0 }) : l.h > 0 ? t('egg.result.leftHm', { h: l.h, m: l.m }) : t('egg.result.leftM', { m: l.m });
 	};
+	/** What waits, in one short line (v2): chances held for the funds rule, or what 00:00 brings. */
+	const laterLine = $derived(
+		later.needsFunds > 0
+			? t('egg.result.needsFunds', { n: later.needsFunds })
+			: later.tomorrow > 0
+				? t('egg.result.tomorrow', { n: later.tomorrow, left: leftText(me.next_draw_at) })
+				: ''
+	);
 	// The line beside 「再抽一次」, as the website's againLine: when the next pack opens, or why the extra chances wait.
 	const againLine = $derived(
 		chance.kind === 'dry'
@@ -106,7 +126,9 @@
 				: t('egg.result.heldDry', { left: leftText(me.next_draw_at) })
 			: chance.kind === 'stopped'
 				? t(chance.state === 'paused' ? 'egg.result.waitPaused' : 'egg.result.waitEnded')
-				: t('egg.result.againWhen', { left: leftText(me.next_draw_at) })
+				: me.count
+					? laterLine || t('egg.result.noneLeft')
+					: t('egg.result.againWhen', { left: leftText(me.next_draw_at) })
 	);
 
 	/** The width a card is drawn at; smaller places scale it down (keeps the art crisp). */
@@ -350,6 +372,12 @@
 			[answer] = await Promise.all([eggApi.draw(campaign.id, index, bonus), wait(reducedMotion() ? 0 : 650)]);
 		} catch (error) {
 			toast.error(eggErrorText(error));
+			// No chance to draw (or no longer eligible): what this stage was built on is out of date. Read `me` again
+			// and leave for a stage built from it, so the cards can't be picked again into the same refusal.
+			if (error instanceof GatewayError && (error.code === 'cyber_egg_no_chance' || error.code === 'cyber_egg_not_eligible')) {
+				await egg.refresh();
+				if (onRefused) return onRefused();
+			}
 			picked = null;
 			spots = fanSpots(size.w, size.h).map((spot) => ({ ...spot, delay: 0 }));
 			phase = 'fanned';
@@ -450,7 +478,7 @@
 {#snippet chancesLine()}
 	{#if me.chances?.enabled}
 		<p class="chance-line">
-			{#if me.chances.available > 0}<span class="chance-badge">{t('egg.result.chanceBadge', { count: me.chances.available })}</span>{/if}
+			{#if extra > 0}<span class="chance-badge">{t('egg.result.chanceBadge', { count: extra })}</span>{/if}
 			<button class="chance-how" onclick={() => openWebEgg()}>{t('egg.result.chanceHow')}</button>
 		</p>
 	{/if}
@@ -566,7 +594,7 @@
 				<p class="hint" aria-live="polite">
 					{t(tearHint === 'small' ? 'egg.draw.tearMore' : tearHint === 'edge' ? 'egg.draw.tearEdge' : tearHint === 'slack' ? 'egg.draw.tearSlack' : 'egg.draw.tearHint')}
 				</p>
-				<p class="sub">{[bonus ? t('egg.result.bonusOpening', { n: me.chances?.available ?? 0 }) : '', pityLine].filter(Boolean).join(' · ')}</p>
+				<p class="sub">{[bonus ? t('egg.result.bonusOpening', { n: usable(me) }) : '', pityLine].filter(Boolean).join(' · ')}</p>
 				<!-- CE-E1 v3: the tokens are locked until real use, and what unlocks them. -->
 				{#if locked}<p class="sub warn">{t('egg.block.tokensLocked', { short: yuan(locked.short_fen), days: locked.days })}</p>{/if}
 				{#if me.class === 'd' && (me.count?.daily.draws ?? 0) <= 0}<p class="sub warn">{t('egg.block.classD')}</p>{/if}

@@ -151,7 +151,13 @@ export interface EggMe {
 	class?: EggClass;
 	/** CE-V11 (gateway v3): the draws held, and whether the day's base draws wait for a paid call the day before. */
 	count?: {
+		/** Every chance held (`needs_funds` of them wait for the funds rule while it fails). */
 		available: number;
+		/** Held chances that open a pack only once the funds rule holds; 0 while it does. */
+		needs_funds?: number;
+		keep_max?: number;
+		/** What 00:00 brings (`over` of it lapses at the cap). */
+		tomorrow?: { at?: number; total: number; over?: number };
 		daily: { draws: number; free_draws_ok?: boolean };
 	} | null;
 	/** Today's tokens used (every draw of the day counts in the grant). */

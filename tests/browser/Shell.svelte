@@ -109,7 +109,10 @@
 	//                           its page over the navigator and canvas, today's
 	//                           pack sealed (=drawn: today's card drawn; =none:
 	//                           no round running); &eggSection=album|market|usage
-	//                           opens that section
+	//                           opens that section; &eggCount=<n> a v2 gateway
+	//                           holding n chances, &eggStale CE-H3's count frozen
+	//                           at 3 with nothing held, &eggRefuse draws answered
+	//                           409 cyber_egg_no_chance (mock.ts)
 	//   &eggSeed                with &draft: the backend's profile kept a report from a
 	//                           conversation on 赛博鸡蛋 (as 0.11.14–0.11.15 did) and the
 	//                           new conversation is seeded from it (ticket #86)
