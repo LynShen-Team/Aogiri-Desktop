@@ -123,7 +123,7 @@ describe('CE-E1 v3 class D (owner 2026-12-02 「再加一个D」): no free draws
 		expect(eggBlock(base({ class: 'd', membership: 'joined', count: count(0) }))?.kind).toBe('no_free');
 		expect(eggBlock(base({ class: 'd', membership: 'joined', count: count(2) }))).toBeNull();
 		// A VIP level still brings its draws (the B14 rule): not 「没有免费次数」; with today's draw held it opens.
-		expect(eggBlock(base({ class: 'd', membership: 'joined', count: { available: 0, daily: { draws: 1, free_draws_ok: false } } }))?.kind).not.toBe('no_free');
+		expect(eggBlock(base({ class: 'd', membership: 'joined', count: { available: 0, daily: { draws: 1, free_draws_ok: false } } }))).toEqual({ kind: 'no_chance' });
 		expect(eggBlock(base({ class: 'd', membership: 'joined', count: { available: 1, daily: { draws: 1, free_draws_ok: false } } }))).toBeNull();
 	});
 });
@@ -196,6 +196,35 @@ describe('owner 2026-12-07: extra draws come from what the gateway can draw now,
 		expect(heldLater(v2({ tomorrow: { total: 2, over: 0 } }))).toEqual({ needsFunds: 0, tomorrow: 2 });
 		expect(heldLater(v2({ tomorrow: { total: 3, over: 1 } }))).toEqual({ needsFunds: 0, tomorrow: 2 });
 		expect(heldLater(base({ chances: { enabled: true, available: 3 } }))).toEqual({ needsFunds: 0, tomorrow: 0 });
+	});
+	it('no 「明天 +N 次」 when the round has no tomorrow', () => {
+		const tomorrow = { at: 2_000, total: 1, over: 0 };
+		// The round's last day: the gateway still counts tomorrow's daily draw.
+		const last = v2({ tomorrow });
+		last.campaign!.day = { index: 2, count: 2, resets_at: 2_000 };
+		expect(heldLater(last)).toEqual({ needsFunds: 0, tomorrow: 0 });
+		// Ending before 00:00 brings them.
+		const ending = v2({ tomorrow });
+		ending.campaign!.ends_at = 2_000;
+		expect(heldLater(ending).tomorrow).toBe(0);
+		// Paused or over.
+		const paused = v2({ tomorrow });
+		paused.campaign!.state = 'paused';
+		expect(heldLater(paused).tomorrow).toBe(0);
+		// The funds rule's wait is still said; a round that runs on still gets its +1.
+		const held = v2({ tomorrow, available: 2, needs_funds: 2 });
+		held.campaign!.day = { index: 2, count: 2, resets_at: 2_000 };
+		expect(heldLater(held)).toEqual({ needsFunds: 2, tomorrow: 0 });
+		const runsOn = v2({ tomorrow });
+		runsOn.campaign!.ends_at = 90_000_000;
+		expect(heldLater(runsOn)).toEqual({ needsFunds: 0, tomorrow: 1 });
+	});
+	it('a bonus stage left open past 00:00 still opens on the new day\'s chance', () => {
+		// The gateway draws any held chance whatever `bonus` says; with `me.today` gone the day's own one is it.
+		const me = v2({ available: 1 }, { today: null });
+		expect(extraDraws(me)).toBe(0);
+		expect(bonusBlock(me)).toBeNull();
+		expect(bonusBlock(v2({ available: 0 }, { today: null }))).toEqual({ kind: 'no_chance' });
 	});
 	it('a gateway before v2 keeps CE-H3\'s count, one pack a day and the pool', () => {
 		const old = base({ membership: 'joined', today: drawn, chances: { enabled: true, available: 2 } });

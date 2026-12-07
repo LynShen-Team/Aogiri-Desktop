@@ -28,7 +28,7 @@
 	import { getLocale } from '$lib/i18n';
 	import { openWebEgg } from './web';
 	import { egg } from './store.svelte';
-	import { bonusBlock, extraDraws, heldLater, lockedShort, eggBlock, extraChance, yuan } from './eligibility';
+	import { bonusBlock, extraDraws, heldLater, lockedShort, eggBlock, extraChance, usable, yuan } from './eligibility';
 
 	type Phase = 'sealed' | 'dealing' | 'fanned' | 'picking' | 'revealing' | 'done';
 	interface Spot {
@@ -72,7 +72,8 @@
 	// CE-UI-2: why the pack can't be opened now; an extra pack only while a chance it can draw is held (owner
 	// 2026-12-07: five cards dealt on a count the gateway no longer had, then 「没有可用的额外机会了」).
 	const block = $derived(bonus ? bonusBlock(me) : eggBlock(me));
-	/** The extra draws the gateway can open now (eligibility.ts usable), for the badge, the button and the bonus line. */
+	/** The extra draws the gateway can open now (eligibility.ts usable), for the badge and the button; a bonus stage's own
+	 *  line counts every usable chance (eligibility.ts bonusBlock). */
 	const extra = $derived(extraDraws(me));
 	/** Chances held that can't open a pack now: the funds rule's, and 00:00's. */
 	const later = $derived(heldLater(me));
@@ -593,7 +594,7 @@
 				<p class="hint" aria-live="polite">
 					{t(tearHint === 'small' ? 'egg.draw.tearMore' : tearHint === 'edge' ? 'egg.draw.tearEdge' : tearHint === 'slack' ? 'egg.draw.tearSlack' : 'egg.draw.tearHint')}
 				</p>
-				<p class="sub">{[bonus ? t('egg.result.bonusOpening', { n: extra }) : '', pityLine].filter(Boolean).join(' · ')}</p>
+				<p class="sub">{[bonus ? t('egg.result.bonusOpening', { n: usable(me) }) : '', pityLine].filter(Boolean).join(' · ')}</p>
 				<!-- CE-E1 v3: the tokens are locked until real use, and what unlocks them. -->
 				{#if locked}<p class="sub warn">{t('egg.block.tokensLocked', { short: yuan(locked.short_fen), days: locked.days })}</p>{/if}
 				{#if me.class === 'd' && (me.count?.daily.draws ?? 0) <= 0}<p class="sub warn">{t('egg.block.classD')}</p>{/if}

@@ -78,18 +78,31 @@ export function extraDraws(me: EggMe): number {
 }
 
 /** CE-V3: chances held that can't open a pack now, for one short line: those waiting for the funds rule, and the
- *  draws 00:00 brings (less any the cap of `keep_max` would lapse). Both 0 before v2. */
+ *  draws 00:00 brings (less any the cap of `keep_max` would lapse). Both 0 before v2.
+ *
+ *  The gateway works `count.tomorrow` out from the VIP level and the funds rule only, never from the round's end, so
+ *  00:00 brings nothing on the round's last day (or once it is paused or over): no 「明天 +N 次」 then. */
 export function heldLater(me: EggMe): { needsFunds: number; tomorrow: number } {
 	const count = me.count;
 	if (!count) return { needsFunds: 0, tomorrow: 0 };
-	const tomorrow = count.tomorrow ? Math.max(0, (count.tomorrow.total ?? 0) - Math.max(0, count.tomorrow.over ?? 0)) : 0;
-	return { needsFunds: Math.max(0, count.needs_funds ?? 0), tomorrow };
+	const needsFunds = Math.max(0, count.needs_funds ?? 0);
+	return { needsFunds, tomorrow: hasTomorrow(me) && count.tomorrow ? Math.max(0, (count.tomorrow.total ?? 0) - Math.max(0, count.tomorrow.over ?? 0)) : 0 };
+}
+
+/** The round runs on past 00:00: running now, not on its last day, and not ending before the next draws come. */
+function hasTomorrow(me: EggMe): boolean {
+	const c = me.campaign;
+	if (!c || c.state !== 'running' || c.day.index >= c.day.count) return false;
+	const at = me.count?.tomorrow?.at;
+	return !(at && c.ends_at && c.ends_at <= at);
 }
 
 /** The reason an extra pack (CE-H2) can't be opened: nothing usable is left (the result page offers one only while
- *  some is, but `me` may have changed since). */
+ *  some is, but `me` may have changed since). Counted from every chance usable now, today's own included: the gateway
+ *  ignores `bonus` and draws any held one, so a bonus stage left open past 00:00 (when `me.today` turns null) still
+ *  opens on the new day's chance. */
 export function bonusBlock(me: EggMe): EggBlock | null {
-	return extraDraws(me) > 0 ? null : { kind: 'no_chance' };
+	return usable(me) > 0 ? null : { kind: 'no_chance' };
 }
 
 /** A pack opens now for a player in a running round (the store's `canDraw`: 「今天可抽」 in the navigator). */
