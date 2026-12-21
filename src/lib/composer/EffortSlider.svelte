@@ -1,10 +1,10 @@
 <script lang="ts">
 	import { untrack } from 'svelte';
 	import { t } from '$lib/i18n';
-	import { effortLabel, stepStop, stopAt } from './effort';
+	import { effortLabel, stepStop, stopAt, tickLayout } from './effort';
 
 	// Reasoning-effort slider: one stop per effort the model offers, labels
-	// under the stops. A pick is committed on release so a drag sends one
+	// under the stops (as many as fit without touching: tickLayout). A pick is committed on release so a drag sends one
 	// /model command, not one per stop crossed. An effort that is none of the
 	// stops (an ACP agent's "default" or "auto": the level is left to it)
 	// shows no thumb and no fill.
@@ -46,6 +46,10 @@
 	const top = $derived(efforts.length > 1 && shown === efforts.length - 1);
 	const unset = $derived(shown < 0);
 	const pct = (i: number) => (efforts.length > 1 ? (i / last) * 100 : 0);
+	// The labels span the pill; the stops sit 12px in from its ends.
+	let ticksWidth = $state(0);
+	let labelWidths = $state<number[]>([]);
+	const ticks = $derived(tickLayout(efforts.map((_, i) => labelWidths[i] ?? 0), ticksWidth, shown, 12));
 
 	function commit(i: number) {
 		const e = efforts[i];
@@ -111,9 +115,15 @@
 		{#if !unset}<span class="thumb" style:left="{pct(shown)}%"></span>{/if}
 	</div>
 </div>
-<div class="ticks">
+<div class="ticks" aria-hidden="true" bind:clientWidth={ticksWidth}>
 	{#each efforts as e, i (e)}
-		<span class="tick" class:on={i === shown} style:left="{pct(i)}%">{effortLabel(e)}</span>
+		<span
+			class="tick"
+			class:on={i === shown}
+			class:hide={!ticks[i]?.shown}
+			style:left="{ticks[i]?.left ?? 0}px"
+			bind:offsetWidth={labelWidths[i]}>{effortLabel(e)}</span
+		>
 	{/each}
 </div>
 
@@ -213,22 +223,23 @@
 	.ticks {
 		position: relative;
 		height: 14px;
-		margin: 2px 6px 0;
+		margin-top: 4px;
 	}
+	/* Placed by tickLayout; a label with no room stays laid out (measured)
+	   but unseen. */
 	.tick {
 		position: absolute;
-		transform: translateX(-50%);
+		top: 0;
+		max-width: 100%;
+		overflow: hidden;
+		text-overflow: ellipsis;
 		font-size: var(--fs-2xs);
+		line-height: 14px;
 		color: var(--dim2);
 		white-space: nowrap;
 	}
-	.tick:first-child {
-		transform: none;
-		margin-left: -4px;
-	}
-	.tick:last-child {
-		transform: translateX(-100%);
-		margin-left: 4px;
+	.tick.hide {
+		visibility: hidden;
 	}
 	.tick.on {
 		color: var(--text);

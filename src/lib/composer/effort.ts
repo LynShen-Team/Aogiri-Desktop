@@ -69,3 +69,36 @@ export function stepStop(key: string, idx: number, count: number): number | null
 			return null;
 	}
 }
+
+/** Where the slider's stop labels go and which of them show (ticket #97:
+ *  seven stops in the 340px model menu ran "Ultra" into "Persistent").
+ *  `widths` are the labels' measured widths, `span` the width the labels
+ *  may use (the slider's pill), `inset` how far the first and last stops
+ *  sit inside it. Each label centres on its stop, moved in just enough to
+ *  stay inside the span. A label shows when it keeps `gap` from every label
+ *  already shown, taken in this order: the selected stop, the first, the
+ *  last, then the rest from low to high; so with room for all every label
+ *  shows, and without it the selected one and the ends come first. An
+ *  unmeasured label (width 0) hides them all for that frame. */
+export function tickLayout(
+	widths: number[],
+	span: number,
+	selected: number,
+	inset = 0,
+	gap = 6
+): { left: number; shown: boolean }[] {
+	const n = widths.length;
+	const room = Math.max(0, span - 2 * inset);
+	const boxes = widths.map((w, i) => {
+		const x = inset + (n > 1 ? (i / (n - 1)) * room : 0);
+		const left = Math.max(0, Math.min(x - w / 2, span - w));
+		return { left, right: left + Math.min(w, span), shown: false };
+	});
+	if (!(span > 0) || widths.some((w) => !(w > 0))) return boxes.map((b) => ({ left: b.left, shown: false }));
+	const order = [selected, 0, n - 1, ...widths.keys()].filter((i, k, all) => i >= 0 && i < n && all.indexOf(i) === k);
+	for (const i of order) {
+		const b = boxes[i];
+		b.shown = !boxes.some((o) => o.shown && b.left < o.right + gap && o.left < b.right + gap);
+	}
+	return boxes.map((b) => ({ left: b.left, shown: b.shown }));
+}
