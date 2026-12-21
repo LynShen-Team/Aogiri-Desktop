@@ -435,7 +435,7 @@ const remoteHost = params.has('remoteHost');
 // ?remoteAccount: the phone page's account part (RemoteAccount.svelte).
 const remoteAccount = params.has('remoteAccount');
 if (remoteAccount && params.has('signedIn')) localStorage.setItem('lynshen-remote-account', JSON.stringify({key: 'sk-web-test', user: {id: 'u1', username: 'chad'}}));
-if (remote || remoteHost || remoteAccount || params.has('scheduleBoard')) Reflect.deleteProperty(window, '__TAURI_INTERNALS__');
+if (remote || remoteHost || remoteAccount || params.has('scheduleBoard') || params.has('effort')) Reflect.deleteProperty(window, '__TAURI_INTERNALS__');
 document.documentElement.dataset.theme = params.get('theme') === 'light' ? 'light' : 'dark';
-const { default: Fixture } = remoteAccount ? await import('./RemoteAccount.svelte') : params.has('scheduleBoard') ? await import('./Schedules.svelte') : params.has('addmenu') ? await import('./AddMenu.svelte') : params.has('editor') ? await import('./Editor.svelte') : remoteHost ? await import('./RemoteHost.svelte') : remote ? await import('./Remote.svelte') : shell ? await import('./Shell.svelte') : panels ? await import('./Panels.svelte') : await import('./Regression.svelte');
+const { default: Fixture } = remoteAccount ? await import('./RemoteAccount.svelte') : params.has('scheduleBoard') ? await import('./Schedules.svelte') : params.has('addmenu') ? await import('./AddMenu.svelte') : params.has('effort') ? await import('./Effort.svelte') : params.has('editor') ? await import('./Editor.svelte') : remoteHost ? await import('./RemoteHost.svelte') : remote ? await import('./Remote.svelte') : shell ? await import('./Shell.svelte') : panels ? await import('./Panels.svelte') : await import('./Regression.svelte');
 mount(Fixture, {target:document.getElementById('app')!});

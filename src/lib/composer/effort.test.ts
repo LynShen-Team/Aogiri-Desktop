@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { setLocale } from '$lib/i18n';
-import { defaultEffort, effortLabel, nearestEffort, stepStop, stopAt } from './effort';
+import { defaultEffort, effortLabel, nearestEffort, stepStop, stopAt, tickLayout } from './effort';
 
 describe('effort helpers', () => {
 	it('defaults to the provider default, else medium, else the first tier', () => {
@@ -70,5 +70,57 @@ describe('effort helpers', () => {
 		expect(stepStop('Home', 2, 4)).toBe(0);
 		expect(stepStop('End', 0, 4)).toBe(3);
 		expect(stepStop('Enter', 1, 4)).toBeNull();
+	});
+
+	// Ticket #97: gpt-6.3-astra's seven stops in the 340px model menu (a
+	// 312px pill) drew "Ultra" and "Persistent" on top of each other.
+	describe('stop labels', () => {
+		// Label widths at 11px (Inter), Low … Persistent.
+		const seven = [22, 41, 26, 34, 25, 29, 56];
+		const overlaps = (lay: { left: number; shown: boolean }[], widths: number[], gap: number) => {
+			const boxes = lay.map((b, i) => ({ ...b, right: b.left + widths[i] })).filter((b) => b.shown);
+			return boxes.some((a, i) => boxes.some((b, j) => i !== j && a.left < b.right + gap && b.left < a.right + gap));
+		};
+
+		it('never overlaps, never leaves the pill, always shows the pick and fits as many as it can', () => {
+			for (const span of [180, 240, 280, 312, 400, 600])
+				for (const widths of [seven, [30, 30], [56], [90, 90, 90, 90, 90, 90, 90, 90], [22, 41, 26, 34, 25, 29, 56, 56]])
+					for (let sel = -1; sel < widths.length; sel++) {
+						const lay = tickLayout(widths, span, sel, 12);
+						const at = `span ${span}, ${widths.length} stops, selected ${sel}`;
+						expect(overlaps(lay, widths, 6), at).toBe(false);
+						for (const [i, b] of lay.entries()) {
+							expect(b.left, at).toBeGreaterThanOrEqual(0);
+							expect(b.left + Math.min(widths[i], span), at).toBeLessThanOrEqual(span + 1e-9);
+						}
+						if (sel >= 0) expect(lay[sel].shown, at).toBe(true);
+						// Each hidden label would have touched a shown one.
+						for (const [i, b] of lay.entries())
+							if (!b.shown) {
+								const forced = lay.map((x, j) => ({ ...x, shown: x.shown || j === i }));
+								expect(overlaps(forced, widths, 6), `${at}: label ${i} hidden with room`).toBe(true);
+							}
+					}
+		});
+
+		it('shows every label when they fit, the pick and the ends when they do not', () => {
+			expect(tickLayout(seven, 600, 5, 12).every((b) => b.shown)).toBe(true);
+			// 312px: "Ultra" picked, "Persistent" has no room beside it.
+			const ultra = tickLayout(seven, 312, 5, 12);
+			expect(ultra[5].shown).toBe(true);
+			expect(ultra[0].shown).toBe(true);
+			expect(ultra[6].shown).toBe(false);
+			// "Max" picked: both ends show, Ultra gives way to Persistent.
+			const max = tickLayout(seven, 312, 4, 12);
+			expect([max[0].shown, max[4].shown, max[5].shown, max[6].shown]).toEqual([true, true, false, true]);
+			// The last label ends at the pill's edge, the first starts in it.
+			expect(max[6].left + seven[6]).toBe(312);
+			expect(max[0].left).toBe(1);
+		});
+
+		it('hides all labels until they are measured', () => {
+			expect(tickLayout([22, 0, 26], 300, 0, 12).every((b) => !b.shown)).toBe(true);
+			expect(tickLayout(seven, 0, 0, 12).every((b) => !b.shown)).toBe(true);
+		});
 	});
 });
