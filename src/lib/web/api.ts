@@ -28,12 +28,16 @@ export function errorText(status: number, body: string): string {
 	return text && !text.startsWith('<') ? text.slice(0, 300) : `HTTP ${status}`;
 }
 
-type Init = { method?: string; body?: unknown; signal?: AbortSignal; headers?: Record<string, string> };
+type Init = { method?: string; body?: unknown; signal?: AbortSignal; headers?: Record<string, string>; sessionId?: string };
 
 /** A request with the signed-in token; `body` is sent as JSON unless it is FormData. */
 export async function request(path: string, init: Init = {}): Promise<Response> {
 	const send = async (force: boolean) => {
-		const headers: Record<string, string> = { Authorization: `Bearer ${await auth.token(force)}`, ...init.headers };
+		const headers: Record<string, string> = {
+			Authorization: `Bearer ${await auth.token(force)}`,
+			...(init.sessionId ? { 'session-id': init.sessionId } : {}),
+			...init.headers
+		};
 		let body: BodyInit | undefined;
 		if (init.body instanceof FormData) body = init.body;
 		else if (init.body !== undefined) {

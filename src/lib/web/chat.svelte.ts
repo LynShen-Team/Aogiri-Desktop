@@ -525,17 +525,23 @@ class Chat {
 			for (let round = 0; ; round++) {
 				// Out of rounds or of searches: the model answers with what it found.
 				const answerOnly = round >= MAX_TOOL_ROUNDS || toolCalls >= MAX_TOOL_CALLS;
-				const body = requestBody(proto, { model: opts.model, system, input, effort: opts.effort, tools: opts.search, answerOnly });
-				const r = await streamRound(proto, body, abort.signal, {
-					onReasoning: (t) => {
-						if (!thinkingSince) thinkingSince = Date.now();
-						m.reasoning += t;
+				const body = requestBody(proto, { model: opts.model, system, input, effort: opts.effort, tools: opts.search, answerOnly, sessionId: convId });
+				const r = await streamRound(
+					proto,
+					body,
+					abort.signal,
+					{
+						onReasoning: (t) => {
+							if (!thinkingSince) thinkingSince = Date.now();
+							m.reasoning += t;
+						},
+						onContent: (t) => {
+							if (thinkingSince && !m.thoughtMs) m.thoughtMs = Date.now() - thinkingSince;
+							m.content += t;
+						}
 					},
-					onContent: (t) => {
-						if (thinkingSince && !m.thoughtMs) m.thoughtMs = Date.now() - thinkingSince;
-						m.content += t;
-					}
-				});
+					convId
+				);
 				if (r.usage) {
 					m.usage = {
 						input: (m.usage?.input ?? 0) + r.usage.input,

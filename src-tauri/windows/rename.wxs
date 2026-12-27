@@ -36,7 +36,7 @@
                 <RemoveFile Id="LynShenStartMenuShortcut" Directory="LynShenProgramsFolder" Name="LynShen.lnk" On="install" />
                 <RemoveFolder Id="LynShenStartMenuFolder" Directory="LynShenProgramsFolder" On="install" />
                 <RemoveFile Id="LynShenDesktopShortcut" Directory="DesktopFolder" Name="LynShen.lnk" On="install" />
-                <RegistryValue Root="HKCU" Key="Software\LynShen Innovations INC.\Aogiri" Name="Renamed From LynShen" Type="integer" Value="1" KeyPath="yes" />
+                <RegistryValue Root="HKCU" Key="Software\Ombria Inc.\Aogiri" Name="Renamed From LynShen" Type="integer" Value="1" KeyPath="yes" />
             </Component>
         </DirectoryRef>
     </Fragment>

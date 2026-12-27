@@ -8,8 +8,10 @@
 
   <p>
     <a href="https://www.lynshen.org/download">Download</a> ·
+    <a href="https://www.lynshen.org/pricing">Pricing</a> ·
     <a href="https://github.com/LynShen-Team/Aogiri-Desktop/releases">All releases</a> ·
-    <a href="https://github.com/LynShen-Team/Aogiri-Desktop/issues">Report an issue</a>
+    <a href="https://discord.gg/ubmaw9WBWn">Discord</a> ·
+    <a href="https://qm.qq.com/q/MptONNJ1a8">QQ Support Group</a>
   </p>
 
   <p><a href="README.md">简体中文</a> · <strong>English</strong></p>
@@ -90,7 +92,7 @@ Your phone and computer can be on different networks. Connection contents are en
 
 ## Troubleshooting
 
-See the [installation guide](docs/install.md) for system security prompts, Linux dependencies, and permissions. For other problems, use Settings → General → Report Issue or open a [GitHub issue](https://github.com/LynShen-Team/Aogiri-Desktop/issues). Include your operating system, app version, agent, and error details; do not paste API keys or access tokens.
+See the [installation guide](docs/install.md) for system security prompts, Linux dependencies, and permissions. For other problems, use Settings → General → Send feedback, join [Discord](https://discord.gg/ubmaw9WBWn) or [QQ Support Group](https://qm.qq.com/q/MptONNJ1a8), email [support@lynshen.org](mailto:support@lynshen.org), or open a [GitHub issue](https://github.com/LynShen-Team/Aogiri-Desktop/issues). Include your operating system, app version, agent, and error details; do not paste API keys or access tokens.
 
 ## Run from source
 
@@ -111,4 +113,4 @@ You can also use `LYNSHEN_BIN` to specify an existing `lynshen` executable. Comm
 
 ## License
 
-Code is licensed under the [Apache License 2.0](LICENSE); see also [NOTICE](NOTICE). The LynShen name and logo trademarks belong to LynShen Innovations INC. Third-party agents and tools belong to their respective owners.
+Code is licensed under the [Apache License 2.0](LICENSE); see also [NOTICE](NOTICE). The LynShen name and logo trademarks belong to Ombria Inc. Third-party agents and tools belong to their respective owners. See [Pricing](https://www.lynshen.org/pricing), [Refund Policy](https://www.lynshen.org/refund), [Terms](https://www.lynshen.org/terms), and [Privacy Policy](https://www.lynshen.org/privacy).

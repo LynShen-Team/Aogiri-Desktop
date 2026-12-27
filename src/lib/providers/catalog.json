@@ -101,7 +101,7 @@
       "id": "monoize",
       "name": "Monoize",
       "description": "The LynShen Console API gateway: one key for Claude, GPT, GLM, DeepSeek, Qwen, Kimi, MiniMax and more.",
-      "base_url": "https://www.lynshen.org/v1",
+      "base_url": "https://api.lynshen.org/v1",
       "protocol": "chat",
       "docs_url": "https://www.lynshen.org",
       "featured": true,

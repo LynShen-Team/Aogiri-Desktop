@@ -367,6 +367,7 @@
 	let showPalette = $state(false);
 	let showShortcuts = $state(false);
 	let showFeedback = $state(false);
+	let feedbackVersion = $state(0);
 	// 「新建并行任务」对话框：为哪个（主仓库）项目开任务。
 	let taskDialogFor = $state<Project | null>(null);
 	// The workbench page, on the overview, one agent, or one of its sessions
@@ -2153,6 +2154,7 @@
 					onAuthChange={refreshAuth}
 					onAccountLogout={afterAccountLogout}
 					onFeedback={() => (showFeedback = true)}
+					{feedbackVersion}
 					onImported={listImported}
 					onOpenSession={openImportedSession}
 					project={activeProject && !activeProject.chats ? activeProject.path : ''}
@@ -2281,7 +2283,7 @@
 	{/if}
 
 	{#if showFeedback}
-		<FeedbackDialog onClose={() => (showFeedback = false)} />
+		<FeedbackDialog onSubmitted={() => feedbackVersion++} onClose={() => (showFeedback = false)} />
 	{/if}
 
 	{#if pickingProject}

@@ -10,14 +10,21 @@
 	import Notice from '$lib/ui/Notice.svelte';
 	import { updater } from '$lib/updater.svelte';
 	import { t } from '$lib/i18n';
+	import { readConfig } from '$lib/protocol';
+	import { DEFAULT_WEB_URL } from '$lib/links';
 	import SettingsSection from './SettingsSection.svelte';
 	import SettingsRow from './SettingsRow.svelte';
+	import SupportLinksRows from './SupportLinksRows.svelte';
 	import lockup from '$lib/aogiri-lockup.svg?raw';
 
 	let about = $state<AboutApp | null>(null);
+	let web = $state(DEFAULT_WEB_URL);
 	const current = $derived(about?.version ?? '');
 	onMount(async () => {
 		about = await aboutApp();
+		readConfig()
+			.then((cfg) => (web = String(cfg.lynshen_web_url || DEFAULT_WEB_URL).replace(/\/+$/, '')))
+			.catch(() => {});
 	});
 	function showLogs() {
 		openLogsFolder().catch((e) => toast.error(String(e)));
@@ -61,6 +68,9 @@
 	<SettingsRow id="logs" title={t('settings.update.logs')} description={about ? `${about.os} · ${about.arch}` : undefined}>
 		<Button variant="secondary" size="sm" onclick={showLogs}><FolderOpenIcon size={14} /> {t('settings.update.openLogs')}</Button>
 	</SettingsRow>
+</SettingsSection>
+<SettingsSection title={t('settings.help.supportSection')}>
+	<SupportLinksRows {web} communityId="about-community" legalId="about-legal" />
 </SettingsSection>
 
 <style>

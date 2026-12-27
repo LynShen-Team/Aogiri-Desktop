@@ -74,21 +74,54 @@ export interface RequestOptions {
 	tools: boolean;
 	/** The tools stay (the history holds calls to them) but may not be called. */
 	answerOnly: boolean;
+	/** Per-conversation session identifier for upstream prompt caching & routing. */
+	sessionId?: string;
+}
+
+/** Whether a Claude model supports adaptive thinking (`thinking: { type: 'adaptive' }`
+ *  + `output_config: { effort }`): 4.6+, 5.x+, Fable, and Mythos. Older Claude models
+ *  (e.g. 4.5, 4, 3.7) use `thinking: { type: 'enabled', budget_tokens }` instead. */
+export function usesAdaptiveThinking(model: string): boolean {
+	const name = model.trim().toLowerCase();
+	if (/(?:^|[-./_])(fable|mythos)(?:$|[-./_\d])/.test(name)) return true;
+	const m = /(?:^|[-./_])(\d{1,2})(?:[-.](\d{1,2}))?(?=$|[-./_\[])/.exec(name);
+	if (!m) return false;
+	const major = Number(m[1]);
+	const minor = m[2] !== undefined ? Number(m[2]) : 0;
+	return major >= 5 || (major === 4 && minor >= 6);
+}
+
+const THINKING_BUDGETS: Record<string, number> = {
+	minimal: 2_048,
+	low: 4_096,
+	medium: 10_000,
+	high: 16_000,
+	xhigh: 24_000,
+	max: 24_000
+};
+
+function messagesThinking(model: string, effort: string): Record<string, unknown> {
+	const level = effort.trim().toLowerCase();
+	if (!level || level === 'none') return {};
+	if (usesAdaptiveThinking(model)) return { thinking: { type: 'adaptive' }, output_config: { effort: level } };
+	return { thinking: { type: 'enabled', budget_tokens: THINKING_BUDGETS[level] ?? THINKING_BUDGETS.medium } };
 }
 
 export function requestBody(proto: Proto, o: RequestOptions): object {
 	const tools = o.tools ? { tools: toolDefs(proto) } : {};
 	const none = o.tools && o.answerOnly;
+	const effort = o.effort.trim().toLowerCase();
+	const hasEffort = Boolean(effort && effort !== 'none');
 	if (proto === 'messages')
 		return {
 			model: o.model,
 			max_tokens: MESSAGES_MAX_TOKENS,
 			stream: true,
-			system: o.system,
+			...(o.system ? { system: [{ type: 'text', text: o.system, cache_control: { type: 'ephemeral' } }] } : {}),
 			messages: o.input,
 			...tools,
 			...(none ? { tool_choice: { type: 'none' } } : {}),
-			...(o.effort ? { output_config: { effort: o.effort } } : {})
+			...messagesThinking(o.model, o.effort)
 		};
 	if (proto === 'responses')
 		return {
@@ -99,7 +132,8 @@ export function requestBody(proto: Proto, o: RequestOptions): object {
 			input: o.input,
 			...tools,
 			...(none ? { tool_choice: 'none' } : {}),
-			...(o.effort ? { reasoning: { effort: o.effort } } : {})
+			...(o.sessionId ? { prompt_cache_key: o.sessionId } : {}),
+			...(hasEffort ? { reasoning: { effort }, include: ['reasoning.encrypted_content'] } : {})
 		};
 	return {
 		model: o.model,
@@ -108,7 +142,7 @@ export function requestBody(proto: Proto, o: RequestOptions): object {
 		messages: [{ role: 'system', content: o.system }, ...o.input],
 		...tools,
 		...(none ? { tool_choice: 'none' } : {}),
-		...(o.effort ? { reasoning_effort: o.effort } : {})
+		...(hasEffort ? { reasoning_effort: effort } : {})
 	};
 }
 
@@ -134,7 +168,8 @@ type Block = Record<string, unknown>;
 export interface Round {
 	content: string;
 	toolCalls: ToolCall[];
-	/** Messages: the reply's content blocks, so thinking signatures go back with tool results. */
+	/** Messages: content blocks (so thinking signatures go back with tool results).
+	 *  Responses: reasoning items with `encrypted_content` (to echo back on tool rounds). */
 	blocks: Block[];
 	usage: RoundUsage | null;
 	requestId: string;
@@ -143,8 +178,8 @@ export interface Round {
 type Frame = Record<string, any>; // eslint-disable-line @typescript-eslint/no-explicit-any
 
 /** One model call, streamed: its text and thinking as they come, then its tool calls and usage. */
-export async function streamRound(proto: Proto, body: object, signal: AbortSignal, on: StreamEvents): Promise<Round> {
-	const res = await request(PATHS[proto], { body, signal });
+export async function streamRound(proto: Proto, body: object, signal: AbortSignal, on: StreamEvents, sessionId?: string): Promise<Round> {
+	const res = await request(PATHS[proto], { body, signal, ...(sessionId ? { sessionId } : {}) });
 	const round: Round = { content: '', toolCalls: [], blocks: [], usage: null, requestId: res.headers.get('X-Request-Id') ?? '' };
 	const calls = new Map<number, ToolCall>();
 	const fail = (message: string) => new ApiError(502, message, round.requestId);
@@ -258,9 +293,21 @@ function responsesFrame(
 				const call = calls.get(i) ?? { id: '', name: '', args: '' };
 				call.id = j.item.call_id || call.id;
 				call.name = j.item.name || call.name;
-				// The finished item carries the whole arguments.
-				if (j.type === 'response.output_item.done' && typeof j.item.arguments === 'string') call.args = j.item.arguments;
+				// Only replace streamed deltas when the finished item carries non-empty arguments.
+				if (j.type === 'response.output_item.done' && typeof j.item.arguments === 'string' && j.item.arguments.length > 0)
+					call.args = j.item.arguments;
 				calls.set(i, call);
+			} else if (
+				j.type === 'response.output_item.done' &&
+				j.item?.type === 'reasoning' &&
+				typeof j.item.encrypted_content === 'string' &&
+				j.item.encrypted_content.length > 0
+			) {
+				round.blocks[i] = {
+					type: 'reasoning',
+					summary: Array.isArray(j.item.summary) ? j.item.summary : [],
+					encrypted_content: j.item.encrypted_content
+				};
 			}
 			break;
 		case 'response.function_call_arguments.delta': {
@@ -306,13 +353,18 @@ export function withToolRound(proto: Proto, input: object[], r: Round, results: 
 			{ role: 'user', content: results.map((x) => ({ type: 'tool_result', tool_use_id: x.id, content: x.out })) }
 		];
 	}
-	if (proto === 'responses')
+	if (proto === 'responses') {
+		const reasoning = r.blocks.filter(
+			(b): b is Block => !!b && b.type === 'reasoning' && typeof b.encrypted_content === 'string' && b.encrypted_content.length > 0
+		);
 		return [
 			...input,
+			...reasoning,
 			...(r.content ? [{ role: 'assistant', content: r.content }] : []),
 			...r.toolCalls.map((c) => ({ type: 'function_call', call_id: c.id, name: c.name, arguments: c.args || '{}' })),
 			...results.map((x) => ({ type: 'function_call_output', call_id: x.id, output: x.out }))
 		];
+	}
 	return [
 		...input,
 		{
