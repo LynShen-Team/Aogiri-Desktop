@@ -3424,9 +3424,9 @@ try {
   await expect(acctPage.getByText('未登录')).toHaveCount(0);
   await expect(acctPage.locator('#account-login')).toHaveCount(0);
   await expect(acctPage.locator('.acct-profile')).toContainText('Test user', {timeout:10000});
-  // The page: profile, then 套餐与余额 / 用量 / 更多 / 登录 as full-width
+  // The page: profile, then 套餐与余额 / 用量 / 更多 / 支持与条款 / 登录 as full-width
   // groups; 重新登录 and 退出登录 are quiet rows at the bottom.
-  await expect(acctPage.locator('.sec h3')).toHaveText(['套餐与余额', '用量', '更多', '登录']);
+  await expect(acctPage.locator('.sec h3')).toHaveText(['套餐与余额', '用量', '更多', '支持与条款', '登录']);
   await expect(acctPage.locator('#set-account-noplan')).toContainText('没有套餐');
   await expect(acctPage.locator('#set-account-currency')).toContainText('显示货币');
   // 购买套餐 and 充值 open Settings → 套餐与充值 in the app, not the website.
