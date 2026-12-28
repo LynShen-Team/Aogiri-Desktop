@@ -303,6 +303,38 @@ describe('gateway model rows', () => {
 		expect(chosen[0].choices?.filter((c) => c.active).map((c) => c.id)).toEqual(['p-lab']);
 	});
 
+	it('honors pinned routes for other-provider rows instead of reverting to the first route', () => {
+		const accountLabels = { ...labels, accountClass: (c: string) => ({ private: '私有' })[c] ?? c };
+		const rows = buildModelRows({
+			...base,
+			groups: accountLabels,
+			backendId: 'lynshen',
+			provider: 'byo',
+			configured: ['byo', 'monoize'],
+			providersList: [
+				{
+					id: 'monoize',
+					models: [
+						{
+							name: 'deepseek-v4.1-flash',
+							routes: [
+								{ id: 'p-agent', name: '代理', group: '代理', account_class: 'private' },
+								{ id: 'p-lab', name: '新科研', group: '代理', account_class: 'private' }
+							]
+						}
+					]
+				}
+			],
+			models: [{ model: 'm1', active: true }],
+			routes: { 'deepseek-v4.1-flash': 'p-lab' }
+		});
+		const row = rows.find((r) => r.id === 'monoize::deepseek-v4.1-flash');
+		expect(row?.route).toBe('p-lab');
+		expect(row?.detail).toBe('私有 · 新科研');
+		expect(row?.command).toBe('@switch monoize deepseek-v4.1-flash @route=p-lab');
+		expect(row?.choices?.map((c) => c.id)).toEqual(['p-agent', 'p-lab']);
+	});
+
 	it('keeps a pick without a route and an effort after the model', () => {
 		expect(splitRoute('/model m high @route=p-1')).toEqual({ command: '/model m high', route: 'p-1' });
 		expect(splitRoute('@switch monoize m @route=p-2')).toEqual({ command: '@switch monoize m', route: 'p-2' });

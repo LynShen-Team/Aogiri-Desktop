@@ -238,6 +238,7 @@
 	// the one pinned for it (`lynshen_groups`; '' = auto).
 	let modelGroups = $state<LynShenGroup[]>([]);
 	let pinned = $state('');
+	let groupSeq = 0;
 	const rowModel = (row: ModelRow) => row.command.replace(/^\/model\s+/, '').split(/\s+/)[0];
 	function openRow(row: ModelRow) {
 		if (row.choices?.length || row.groupsPage) {
@@ -245,14 +246,19 @@
 			page = 'routes';
 			if (row.groupsPage) {
 				const name = rowModel(row);
+				const seq = ++groupSeq;
 				Promise.all([loadGroups(), readConfig()])
 					.then(([list, cfg]) => {
 						modelGroups = list
 							.filter((g) => g.models?.includes(name))
 							.sort((a, b) => a.rate_multiplier - b.rate_multiplier);
-						pinned = ((cfg.lynshen_groups ?? {}) as Record<string, string>)[name] ?? '';
+						if (seq === groupSeq) {
+							pinned = ((cfg.lynshen_groups ?? {}) as Record<string, string>)[name] ?? '';
+						}
 					})
-					.catch(() => (modelGroups = []));
+					.catch(() => {
+						if (seq === groupSeq) modelGroups = [];
+					});
 			}
 			return;
 		}
@@ -260,6 +266,9 @@
 	}
 	async function pickGroup(row: ModelRow, id: string) {
 		const name = rowModel(row);
+		const seq = ++groupSeq;
+		const prev = pinned;
+		pinned = id;
 		try {
 			const cfg = await readConfig();
 			const map = { ...((cfg.lynshen_groups ?? {}) as Record<string, string>) };
@@ -267,10 +276,11 @@
 			else delete map[name];
 			await writeConfig({ lynshen_groups: map });
 		} catch (e) {
+			if (seq === groupSeq) pinned = prev;
 			toast.error(t('chat.groupSaveFailed', { error: String(e) }));
 			return;
 		}
-		onSelect(row.command);
+		if (seq === groupSeq) onSelect(row.command);
 	}
 	const mult = (n: number) => `×${Number(n.toFixed(3))}`;
 	const billing = (g: LynShenGroup) =>

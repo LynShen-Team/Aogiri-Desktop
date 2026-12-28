@@ -392,7 +392,8 @@ export function buildModelRows(input: {
 				const choices = m.routes ?? [];
 				if (choices.length === 1) return [{ ...row, detail: routeLine(choices[0]) }];
 				if (choices.length < 2) return [row];
-				return [withChoices(row, choices, choices[0].id, false)];
+				const chosen = choices.some((r) => r.id === routes[m.name]) ? routes[m.name] : choices[0].id;
+				return [withChoices(row, choices, chosen, false)];
 			})
 		);
 	/** One row for a model several Providers serve; its line is the chosen one. */
