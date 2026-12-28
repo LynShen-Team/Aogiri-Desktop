@@ -366,7 +366,7 @@ try {
   await expect(providerForm.getByRole('button',{name:/^改用 /})).toHaveCount(0);
   await providerForm.getByRole('button',{name:'Anthropic',exact:true}).click();
   await expect(requestUrl).toHaveText('请求地址 https://www.lynshen.org/anthropic/v1/messages');
-  await expect(providerForm.getByText(/多数中转站（包括 LynShen）不支持这个路径/)).toBeVisible();
+  await expect(providerForm.getByText(/多数 API 网关（包括 LynShen）不支持这个路径/)).toBeVisible();
   await providerForm.getByRole('button',{name:'改用 https://www.lynshen.org/v1',exact:true}).click();
   await expect(field('Base URL')).toHaveValue('https://www.lynshen.org/v1');
   await expect(requestUrl).toHaveText('请求地址 https://www.lynshen.org/v1/messages');
