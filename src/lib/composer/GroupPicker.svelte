@@ -61,6 +61,7 @@
 
 	let groups = $state<LynShenGroup[]>([]);
 	let configured = $state('');
+	let pickSeq = 0;
 	// Claude Code reports a long-context model as `name[1m]`.
 	const base = $derived(model.replace(/\[[^\]]*\]$/, ''));
 	let open = $state(false);
@@ -91,11 +92,14 @@
 	const currentLabel = $derived(local ? localLabel : current ? current.name : autoLabel);
 
 	onMount(() => {
+		const seq = ++pickSeq;
 		Promise.all([loadGroups(), tool ? null : readConfig()])
 			.then(([list, cfg]) => {
 				groups = list;
-				const map = (cfg?.lynshen_groups ?? {}) as Record<string, string>;
-				configured = map[model] ?? '';
+				if (!tool && seq === pickSeq) {
+					const map = (cfg?.lynshen_groups ?? {}) as Record<string, string>;
+					configured = map[model] ?? '';
+				}
 			})
 			.catch(() => {});
 	});
@@ -106,6 +110,7 @@
 			tool.onPick({ group: id });
 			return;
 		}
+		const seq = ++pickSeq;
 		const prev = configured;
 		configured = id;
 		try {
@@ -115,7 +120,7 @@
 			else delete map[model];
 			await writeConfig({ lynshen_groups: map });
 		} catch (e) {
-			configured = prev;
+			if (seq === pickSeq) configured = prev;
 			toast.error(t('chat.groupSaveFailed', { error: String(e) }));
 		}
 	}

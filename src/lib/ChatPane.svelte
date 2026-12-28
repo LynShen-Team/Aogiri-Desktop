@@ -1333,7 +1333,7 @@
 	});
 
 	/** `left`: the conversation was just taken off 赛博鸡蛋 for this pick; the pick goes on as it is. */
-	function selectRow(picked: string, left = false) {
+	async function selectRow(picked: string, left = false) {
 		// A 赛博鸡蛋 row: this conversation runs on the day's drawn tokens
 		// (cyberEgg/route.ts); any other model takes it back to the account
 		// first, then is picked once (never again through this check: a reopened
@@ -1366,7 +1366,7 @@
 				.catch((e) => toast.error(String(e)));
 			return;
 		}
-		if (route) void pinRoute(command, route);
+		const pin = route ? pinRoute(command, route) : null;
 		// A draft only records the model; it is applied when the first message
 		// starts the engine.
 		if (session.draft && command.startsWith('/model ')) {
@@ -1384,6 +1384,7 @@
 			if (effort) chat.effort = effort;
 			session.draftPick = { model: name, effort: chat.effort || undefined };
 			chat.closePicker();
+			if (pin) await pin;
 			return;
 		}
 		if (command.startsWith('/model ')) {
@@ -1397,6 +1398,7 @@
 			const [pid, name, effort] = command.slice('@switch '.length).split(/\s+/);
 			const pv = providersList.find((x) => x.id === pid);
 			chat.closePicker();
+			if (pin) await pin;
 			if (pv && name) store.switchProvider(session.id, pv, name, effort);
 			return;
 		}
@@ -1457,27 +1459,45 @@
 				return;
 			}
 		}
-		send({ op: 'command', input: command });
 		chat.closePicker();
+		if (pin) await pin;
+		send({ op: 'command', input: command });
 	}
 	/** Records the Provider chosen for a gateway model; the engine reads it per request. */
 	let routes = $state<Record<string, string>>({});
+	let routesSeq = 0;
 	async function pinRoute(command: string, route: string) {
 		const model = command.startsWith('@switch ') ? command.split(/\s+/)[2] : command.slice('/model '.length).trim().split(/\s+/)[0];
 		if (!model) return;
+		const seq = ++routesSeq;
+		const prev = routes[model];
 		routes = { ...routes, [model]: route };
 		try {
 			const cfg = await readConfig();
 			const map = { ...((cfg.monoize_providers ?? {}) as Record<string, string>), [model]: route };
 			await writeConfig({ monoize_providers: map });
 		} catch (e) {
+			if (seq === routesSeq) {
+				if (prev === undefined) {
+					const next = { ...routes };
+					delete next[model];
+					routes = next;
+				} else {
+					routes = { ...routes, [model]: prev };
+				}
+			}
 			toast.error(t('chat.groupSaveFailed', { error: String(e) }));
 		}
 	}
 	$effect(() => {
 		if (chat.picker?.kind !== 'model') return;
+		const seq = ++routesSeq;
 		readConfig()
-			.then((cfg) => (routes = { ...((cfg.monoize_providers ?? {}) as Record<string, string>) }))
+			.then((cfg) => {
+				if (seq === routesSeq) {
+					routes = { ...((cfg.monoize_providers ?? {}) as Record<string, string>) };
+				}
+			})
 			.catch(() => {});
 	});
 
