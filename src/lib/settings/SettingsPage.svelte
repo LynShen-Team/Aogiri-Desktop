@@ -135,6 +135,9 @@
 	import PermissionRulesSection from './PermissionRulesSection.svelte';
 	import UpdateCard from './UpdateCard.svelte';
 	import ThirdPartyNotices from './ThirdPartyNotices.svelte';
+	import SupportLinksRows from './SupportLinksRows.svelte';
+	import FeedbackTickets from './FeedbackTickets.svelte';
+	import { DEFAULT_WEB_URL } from '$lib/links';
 	import AutostartRows from './AutostartRows.svelte';
 	import ProviderAccountCard from './ProviderAccountCard.svelte';
 	import ProviderCatalogPicker from './ProviderCatalogPicker.svelte';
@@ -153,6 +156,7 @@
 		onAuthChange,
 		onAccountLogout,
 		onFeedback,
+		feedbackVersion = 0,
 		onImported,
 		onOpenSession,
 		project = '',
@@ -171,6 +175,8 @@
 		onAccountLogout?: () => void;
 		/** Open 反馈问题. */
 		onFeedback?: () => void;
+		/** Incremented after a feedback ticket is submitted, to refresh My Tickets. */
+		feedbackVersion?: number;
 		/** List the conversations 导入 brought over in the sidebar, under their projects. */
 		onImported?: (sessions: OpenableImport[]) => void;
 		/** Open a conversation 导入 brought over, in its project (added if needed). */
@@ -1086,9 +1092,14 @@
 						{#if inApp}<AutostartRows />{/if}
 					</SettingsSection>
 					<SettingsSection title={t('settings.page.help')}>
+						{@const helpWeb = String(cfg.lynshen_web_url || DEFAULT_WEB_URL).replace(/\/+$/, '')}
 						<SettingsRow id="feedback" title={t('settings.help.feedback')}>
 							<Button size="sm" disabled={!onFeedback} onclick={() => onFeedback?.()}>{t('settings.help.feedbackOpen')}</Button>
 						</SettingsRow>
+						{#if inApp}
+							<FeedbackTickets web={helpWeb} refreshKey={feedbackVersion} />
+						{/if}
+						<SupportLinksRows web={helpWeb} communityId="support-community" legalId="support-legal" />
 						<SettingsRow id="telemetry" title={t('settings.help.telemetry')} description={t('settings.help.telemetryHint')}>
 							<Switch checked={prefs.telemetry} label={t('settings.help.telemetry')} onChange={(on) => prefs.setTelemetry(on)} />
 						</SettingsRow>

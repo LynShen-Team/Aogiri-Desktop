@@ -27,6 +27,7 @@
 		clock,
 		durationText,
 		failureText,
+		formatMoney,
 		loadPending,
 		methodName,
 		parseCheckout,
@@ -37,7 +38,6 @@
 		savePending,
 		secondsUntil,
 		windowRule,
-		yuan,
 		type Checkout,
 		type PaymentOption,
 		type PendingCheckout,
@@ -47,6 +47,7 @@
 
 	let {
 		product,
+		currency = 'CNY',
 		customMinor = null,
 		options,
 		currentPlan = null,
@@ -57,7 +58,9 @@
 		onCompleted
 	}: {
 		product: StoreProduct;
-		/** A custom top-up in CNY fen, carried by `product` (DP-C4). */
+		/** ISO currency code of the catalog/product (default CNY). */
+		currency?: string;
+		/** A custom top-up in minor units, carried by `product` (DP-C4). */
 		customMinor?: string | null;
 		/** The ways to pay that take this amount. */
 		options: PaymentOption[];
@@ -89,9 +92,10 @@
 	const balance = $derived(
 		customMinor ? { recharge_minor: customMinor, bonus_minor: '0', actual_received_minor: customMinor } : product.balance
 	);
+	const money = (minor: string, cur?: string) => formatMoney(minor, cur ?? order?.currency ?? product.currency ?? currency);
 	const title = $derived(
 		product.kind !== 'plan'
-			? t('settings.purchase.topUpTitle', { amount: yuan(amount) })
+			? t('settings.purchase.topUpTitle', { amount: money(amount) })
 			: product.upgrade
 				? t('settings.purchase.upgradeTitle', { name: product.name })
 				: product.renewal
@@ -354,7 +358,7 @@
 					{/if}
 				</dd>
 			</div>
-			<div><dt>{t('settings.purchase.amount')}</dt><dd class="num">{yuan(amount)}</dd></div>
+			<div><dt>{t('settings.purchase.amount')}</dt><dd class="num">{money(amount)}</dd></div>
 			{#if product.kind === 'plan'}
 				{#if upgrading && before}
 					<!-- An upgrade keeps the plan's end (contract v1.2 5a). -->
@@ -367,8 +371,8 @@
 					<dt>{t('settings.purchase.receives')}</dt>
 					<dd>
 						{balance.bonus_minor !== '0'
-							? t('settings.purchase.receiveBonus', { amount: yuan(balance.actual_received_minor), bonus: yuan(balance.bonus_minor) })
-							: yuan(balance.actual_received_minor)}
+							? t('settings.purchase.receiveBonus', { amount: money(balance.actual_received_minor), bonus: money(balance.bonus_minor) })
+							: money(balance.actual_received_minor)}
 					</dd>
 				</div>
 			{/if}
@@ -427,11 +431,11 @@
 	{:else if step === 'pay' && checkout?.action.kind === 'qr'}
 		<div class="pay">
 			<!-- SVG drawn here from the payment provider's code; no markup comes from outside. -->
-			<div class="qr" role="img" aria-label={t('settings.purchase.scanGeneric', { amount: yuan(charged) })}>{@html qr}</div>
+			<div class="qr" role="img" aria-label={t('settings.purchase.scanGeneric', { amount: money(charged) })}>{@html qr}</div>
 			<p class="lead">
 				{checkout.method
-					? t('settings.purchase.scanWith', { method: methodName(checkout.method, option?.label ?? ''), amount: yuan(charged) })
-					: t('settings.purchase.scanGeneric', { amount: yuan(charged) })}
+					? t('settings.purchase.scanWith', { method: methodName(checkout.method, option?.label ?? ''), amount: money(charged) })
+					: t('settings.purchase.scanGeneric', { amount: money(charged) })}
 			</p>
 			<p class="small num">
 				{t('settings.purchase.waited', { s: waited })}{#if left != null}{' · '}{t('settings.purchase.expiresIn', { time: clock(left) })}{/if}
@@ -455,7 +459,7 @@
 			<p class="lead">
 				{order.kind === 'plan'
 					? t('settings.purchase.donePlan', { name: order.name || product.name })
-					: t('settings.purchase.doneBalance', { amount: yuan(order.balance?.actual_received_minor ?? amount) })}
+					: t('settings.purchase.doneBalance', { amount: money(order.balance?.actual_received_minor ?? amount, order.currency) })}
 			</p>
 		</div>
 		{#if payer}

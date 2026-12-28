@@ -1,4 +1,4 @@
-<#
+﻿<#
 Checks that an installer built from this tree takes over a released "LynShen"
 install: one entry in "Apps & features", the old install directory, shortcuts
 and registry entries gone, shortcuts and autostart carried over, user data
@@ -39,7 +39,7 @@ param(
   [string]$MidSetup,
   [string]$OldName = 'LynShen',
   [string]$NewName = 'Aogiri',
-  [string]$Publisher = 'LynShen Innovations INC.',
+  [string]$Publisher = 'Ombria Inc.',
   # The version the new installers carry; checked against the uninstall entry.
   [string]$NewVersion,
   # Only these scenarios (default: all that the given installers allow).
@@ -65,6 +65,7 @@ $UninstallRoots = @(
   'HKLM:\SOFTWARE\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall'
 )
 $VendorKey = "HKCU:\Software\$Publisher"
+$LegacyVendorKey = 'HKCU:\Software\LynShen Innovations INC.'
 $StartMenu = [Environment]::GetFolderPath('Programs')
 $Desktop = [Environment]::GetFolderPath('Desktop')
 $CommonStartMenu = [Environment]::GetFolderPath('CommonPrograms')
@@ -680,6 +681,7 @@ function Reset-Machine {
     }
   }
   Remove-Item -LiteralPath $VendorKey -Recurse -Force -ErrorAction SilentlyContinue
+  Remove-Item -LiteralPath $LegacyVendorKey -Recurse -Force -ErrorAction SilentlyContinue
   foreach ($name in @($OldName, $NewName)) {
     Remove-ItemProperty -LiteralPath $RunKey -Name $name -ErrorAction SilentlyContinue
     Remove-ItemProperty -LiteralPath $ApprovedKey -Name $name -ErrorAction SilentlyContinue
@@ -754,7 +756,7 @@ function Check-OldGone([string]$OldDirectory, [bool]$DirectoryReused = $false) {
     Check (-not (Test-Path -LiteralPath $OldDirectory)) "old install directory gone: $OldDirectory"
   }
   Check (-not (Test-Path "HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\$OldName")) "old uninstall key gone"
-  Check (-not (Test-Path "$VendorKey\$OldName")) "old install-location key gone"
+  Check ((-not (Test-Path "$VendorKey\$OldName")) -and (-not (Test-Path "$LegacyVendorKey\$OldName"))) "old install-location key gone"
   Check (-not (Test-Path -LiteralPath (Join-Path $StartMenu "$OldName.lnk"))) "old Start-menu shortcut gone"
   Check (-not (Test-Path -LiteralPath (Join-Path $Desktop "$OldName.lnk"))) "old desktop shortcut gone"
   Check ($null -eq (Get-RegValue $RunKey $OldName)) "old autostart value gone"

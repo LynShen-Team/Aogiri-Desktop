@@ -38,6 +38,11 @@ describe('provider catalog snapshot', () => {
 		);
 	});
 
+	it('points the Monoize gateway default at api.lynshen.org/v1', () => {
+		const monoize = PROVIDER_CATALOG.providers.find((provider) => provider.id === 'monoize');
+		expect(monoize?.base_url).toBe('https://api.lynshen.org/v1');
+	});
+
 	it('rejects protocols the desktop does not understand', () => {
 		const invalid = structuredClone(snapshot) as Record<string, any>;
 		invalid.providers[0].protocol = 'litellm';

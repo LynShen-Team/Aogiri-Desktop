@@ -220,7 +220,7 @@ mod shell {
         FOLDERID_RoamingAppData, IShellLinkW, SHGetKnownFolderPath, ShellLink, KF_FLAG_DEFAULT,
     };
 
-    const PUBLISHER_KEY: &str = r"Software\LynShen Innovations INC.";
+    const PUBLISHER_KEYS: &[&str] = &[r"Software\Ombria Inc.", r"Software\LynShen Innovations INC."];
 
     fn known_folder(id: &GUID) -> Option<PathBuf> {
         unsafe {
@@ -256,21 +256,23 @@ mod shell {
     }
 
     /// The LynShen install directory hooks.nsh found (`LegacyInstallDir` under
-    /// this product's key), and LynShen's own record when it is still there.
+    /// this product's key, for both current and legacy publishers), and
+    /// LynShen's own record when it is still there.
     pub(super) fn recorded_dirs() -> Vec<PathBuf> {
         use winreg::enums::HKEY_CURRENT_USER;
-        let publisher = winreg::RegKey::predef(HKEY_CURRENT_USER).open_subkey(PUBLISHER_KEY);
-        let Ok(publisher) = publisher else {
-            return Vec::new();
-        };
-        let read = |key: &str, value: &str| -> Option<PathBuf> {
-            let text: String = publisher.open_subkey(key).ok()?.get_value(value).ok()?;
-            (!text.trim().is_empty()).then(|| PathBuf::from(text.trim()))
-        };
-        [read("Aogiri", "LegacyInstallDir"), read(OLD_NAME, "")]
-            .into_iter()
-            .flatten()
-            .collect()
+        let hkcu = winreg::RegKey::predef(HKEY_CURRENT_USER);
+        let mut dirs = Vec::new();
+        for publisher_key in PUBLISHER_KEYS {
+            let Ok(publisher) = hkcu.open_subkey(publisher_key) else {
+                continue;
+            };
+            let read = |key: &str, value: &str| -> Option<PathBuf> {
+                let text: String = publisher.open_subkey(key).ok()?.get_value(value).ok()?;
+                (!text.trim().is_empty()).then(|| PathBuf::from(text.trim()))
+            };
+            dirs.extend([read("Aogiri", "LegacyInstallDir"), read(OLD_NAME, "")].into_iter().flatten());
+        }
+        dirs
     }
 
     /// Where LynShen installed by default: per user (setup.exe), per machine (MSI).

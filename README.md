@@ -8,8 +8,10 @@
 
   <p>
     <a href="https://www.lynshen.org/download">官网下载</a> ·
+    <a href="https://www.lynshen.org/pricing">定价</a> ·
     <a href="https://github.com/LynShen-Team/Aogiri-Desktop/releases">全部版本</a> ·
-    <a href="https://github.com/LynShen-Team/Aogiri-Desktop/issues">问题反馈</a>
+    <a href="https://discord.gg/ubmaw9WBWn">Discord</a> ·
+    <a href="https://qm.qq.com/q/MptONNJ1a8">QQ 售后群</a>
   </p>
 
   <p><strong>简体中文</strong> · <a href="README.en-US.md">English</a></p>
@@ -89,7 +91,7 @@ macOS 使用 `⌘`，Windows 和 Linux 使用 `Ctrl`。
 
 ## 遇到问题
 
-先在[安装指南](docs/install.md)查看系统拦截、Linux 依赖和权限相关说明。其他问题可通过「设置 → 通用 → 反馈问题」提交，或前往 [GitHub Issues](https://github.com/LynShen-Team/Aogiri-Desktop/issues)；请附上系统、应用版本、所用智能体和错误信息，不要粘贴 API Key 或访问令牌。
+先在[安装指南](docs/install.md)查看系统拦截、Linux 依赖和权限相关说明。其他问题可通过「设置 → 通用 → 反馈问题」提交，或通过 [Discord](https://discord.gg/ubmaw9WBWn)、[QQ 售后群](https://qm.qq.com/q/MptONNJ1a8)、[support@lynshen.org](mailto:support@lynshen.org) 或 [GitHub Issues](https://github.com/LynShen-Team/Aogiri-Desktop/issues) 联系我们；请附上系统、应用版本、所用智能体和错误信息，不要粘贴 API Key 或访问令牌。
 
 ## 从源码运行
 
@@ -110,4 +112,4 @@ pnpm tauri dev
 
 ## 许可证
 
-代码采用 [Apache License 2.0](LICENSE)，另见 [NOTICE](NOTICE)。LynShen 名称和图标的商标权归 LynShen Innovations INC. 所有；第三方智能体及工具归各自所有者所有。
+代码采用 [Apache License 2.0](LICENSE)，另见 [NOTICE](NOTICE)。LynShen 名称和图标的商标权归 Ombria Inc. 所有；第三方智能体及工具归各自所有者所有。服务相关说明见[定价](https://www.lynshen.org/pricing)、[退款政策](https://www.lynshen.org/refund)、[服务条款](https://www.lynshen.org/terms)与[隐私政策](https://www.lynshen.org/privacy)。

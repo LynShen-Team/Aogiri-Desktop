@@ -10,6 +10,8 @@ import {
 	creditAmount,
 	durationText,
 	failureText,
+	formatMoney,
+	isPaidOrder,
 	keepsPolling,
 	loadPending,
 	optionsFor,
@@ -165,8 +167,25 @@ describe('words and numbers', () => {
 		expect(yuan('2350')).toBe('¥23.50');
 		expect(yuan('100000000')).toBe('¥1,000,000');
 		expect(yuan('x')).toBe('—');
+		expect(formatMoney('4900', 'USD')).toBe('$49');
+		expect(formatMoney('2345', 'usd')).toBe('$23.45');
+		expect(formatMoney('100000', 'USD')).toBe('$1,000');
+		expect(formatMoney('1500', 'EUR')).toBe('€15');
+		expect(formatMoney('1500', 'HKD')).toBe('HKD 15');
 		expect(creditAmount('800')).toBe('8');
 		expect(creditAmount('2350')).toBe('23.50');
+	});
+
+	it('preserves catalog and order currencies and marks paid orders for invoices', () => {
+		const usdCatalog = parseCatalog({ ...CATALOG, currency: 'usd' })!;
+		expect(usdCatalog.currency).toBe('USD');
+		expect(order({ currency: 'USD', state: 'completed' }).currency).toBe('USD');
+		expect(isPaidOrder('paid')).toBe(true);
+		expect(isPaidOrder('completed')).toBe(true);
+		expect(isPaidOrder('awaiting_payment')).toBe(false);
+		expect(isPaidOrder('expired')).toBe(false);
+		expect(isPaidOrder('closed')).toBe(false);
+		expect(isPaidOrder('refunded')).toBe(false);
 	});
 
 	it('names each window by its exact length', () => {

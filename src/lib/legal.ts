@@ -8,18 +8,18 @@ interface LegalText {
 	sections: { heading: string; body: string[] }[];
 }
 
-const CONTACT = 'contact@lynshen.org';
+const CONTACT = 'support@lynshen.org';
 
 export const LEGAL: Record<LegalDocId, Record<'zh' | 'en', LegalText>> = {
 	terms: {
 		zh: {
 			title: '内测条款',
-			updated: '更新于 2026 年 10 月 1 日',
+			updated: '更新于 2026 年 12 月 27 日',
 			sections: [
 				{
 					heading: '内测版本',
 					body: [
-						'Aogiri 由 LynShen Innovations INC. 提供，目前处于内测阶段。功能可能变化、出错或中断，请不要把它当作唯一的工作工具，重要代码请自行做好版本管理和备份。'
+						'Aogiri 由 Ombria Inc. 提供，目前处于内测阶段。功能可能变化、出错或中断，请不要把它当作唯一的工作工具，重要代码请自行做好版本管理和备份。'
 					]
 				},
 				{
@@ -52,12 +52,12 @@ export const LEGAL: Record<LegalDocId, Record<'zh' | 'en', LegalText>> = {
 		},
 		en: {
 			title: 'Beta Terms',
-			updated: 'Updated October 1, 2026',
+			updated: 'Updated December 27, 2026',
 			sections: [
 				{
 					heading: 'Beta software',
 					body: [
-						'Aogiri is provided by LynShen Innovations INC. and is in beta. Features may change, break or stop working. Do not rely on it as your only tool, and keep your important code under version control with backups.'
+						'Aogiri is provided by Ombria Inc. and is in beta. Features may change, break or stop working. Do not rely on it as your only tool, and keep your important code under version control with backups.'
 					]
 				},
 				{
@@ -92,12 +92,12 @@ export const LEGAL: Record<LegalDocId, Record<'zh' | 'en', LegalText>> = {
 	privacy: {
 		zh: {
 			title: '隐私政策',
-			updated: '更新于 2026 年 10 月 1 日',
+			updated: '更新于 2026 年 12 月 27 日',
 			sections: [
 				{
 					heading: '保存在本机的数据',
 					body: [
-						'会话记录、项目、文件和登录凭据保存在你的电脑上（~/.lynshen 等目录）。应用不收集产品使用分析，也不上传崩溃报告。'
+						'会话记录、项目、文件和登录凭据保存在你的电脑上（~/.lynshen 等目录）。应用不上传崩溃报告，也不收集对话、代码或提示词内容；可选的匿名使用统计见下文，可在设置中关闭。'
 					]
 				},
 				{
@@ -151,12 +151,12 @@ export const LEGAL: Record<LegalDocId, Record<'zh' | 'en', LegalText>> = {
 		},
 		en: {
 			title: 'Privacy Policy',
-			updated: 'Updated October 1, 2026',
+			updated: 'Updated December 27, 2026',
 			sections: [
 				{
 					heading: 'Data on your machine',
 					body: [
-						'Sessions, projects, files and sign-in credentials are stored on your computer (in ~/.lynshen and similar folders). The app collects no product analytics and sends no crash reports.'
+						'Sessions, projects, files and sign-in credentials are stored on your computer (in ~/.lynshen and similar folders). The app sends no crash reports and never collects conversations, code or prompt content; optional anonymous usage telemetry is described below and can be turned off in Settings.'
 					]
 				},
 				{

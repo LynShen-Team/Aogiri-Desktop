@@ -17,6 +17,7 @@
 !define LEGACY_PUBLISHER "LynShen Innovations INC."
 !define LEGACY_UNINSTKEY "Software\Microsoft\Windows\CurrentVersion\Uninstall\LynShen"
 !define LEGACY_PRODUCTKEY "Software\LynShen Innovations INC.\LynShen"
+!define LEGACY_AOGIRI_PRODUCTKEY "Software\LynShen Innovations INC.\Aogiri"
 !define RENAME_RUNKEY "Software\Microsoft\Windows\CurrentVersion\Run"
 !define RENAME_RUNAPPROVEDKEY "Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run"
 !define RENAME_UNINSTROOT "SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall"
@@ -25,9 +26,43 @@
 !define RENAME_AUTOSTART_ARG "--autostart"
 
 Var LegacyDir         ; where LynShen is installed; "" when it is not
+Var LegacyAogiriDir   ; where Aogiri (under the old publisher) was installed; "" when not found
 Var LegacyStartLnk    ; 1: the Start-menu LynShen.lnk is the old app's
 Var LegacyDesktopLnk  ; 1: the desktop LynShen.lnk is the old app's
 Var LegacyDefaultDir  ; where LynShen installs for this user by default
+
+; Previous Aogiri installs (v0.6.x–v0.11.28) stored their custom install path
+; under "Software\LynShen Innovations INC.\Aogiri". When updating under the new
+; publisher ("Ombria Inc.") with no new location recorded yet, adopt that exact
+; directory so custom installs upgrade in place instead of duplicating.
+!macro PUBLISHER_ADOPT_LOCATION
+  ReadRegStr $R8 SHCTX "${MANUPRODUCTKEY}" ""
+  ${If} $R8 == ""
+  ${AndIf} $INSTDIR == "$LOCALAPPDATA\${PRODUCTNAME}"
+  ${AndIf} $LegacyAogiriDir != ""
+  ${AndIf} $LegacyAogiriDir != "$LOCALAPPDATA\${PRODUCTNAME}"
+    StrCpy $R9 0
+    ${If} ${Silent}
+      StrCpy $R9 1
+    ${EndIf}
+    ${If} $PassiveMode = 1
+      StrCpy $R9 1
+    ${EndIf}
+    ${If} $R9 = 1
+      ClearErrors
+      CreateDirectory "$LegacyAogiriDir"
+      FileOpen $R7 "$LegacyAogiriDir\.install-write-test" w
+      ${IfNot} ${Errors}
+        FileClose $R7
+        Delete "$LegacyAogiriDir\.install-write-test"
+        SetOutPath "$LegacyAogiriDir"
+        RMDir "$INSTDIR" ; the default directory the template has just made; goes only when empty
+        StrCpy $INSTDIR "$LegacyAogiriDir"
+      ${EndIf}
+      ClearErrors
+    ${EndIf}
+  ${EndIf}
+!macroend
 
 ; With no directory page (silent, or passive as the updater runs it) and no
 ; install location of this product's own yet, follow the LynShen location when
@@ -115,6 +150,7 @@ Var LegacyDefaultDir  ; where LynShen installs for this user by default
     ReadRegStr $R8 HKLM "${RENAME_UNINSTROOT}\$R7" "DisplayName"
     ReadRegStr $R9 HKLM "${RENAME_UNINSTROOT}\$R7" "Publisher"
     ${If} "$R8$R9" == "${LEGACY_NAME}${LEGACY_PUBLISHER}"
+    ${OrIf} "$R8$R9" == "${PRODUCTNAME}${LEGACY_PUBLISHER}"
       ReadRegStr $R8 HKLM "${RENAME_UNINSTROOT}\$R7" "UninstallString"
       ${StrCase} $R9 $R8 "L"
       ${StrLoc} $R8 $R9 "msiexec" ">"
@@ -304,6 +340,14 @@ Var LegacyDefaultDir  ; where LynShen installs for this user by default
 
 !macro NSIS_HOOK_PREINSTALL
   StrCpy $LegacyDefaultDir "$LOCALAPPDATA\${LEGACY_NAME}"
+  ReadRegStr $LegacyAogiriDir SHCTX "${LEGACY_AOGIRI_PRODUCTKEY}" ""
+  StrCpy $R8 $LegacyAogiriDir 1 -1
+  ${If} $R8 == "\"
+    StrCpy $LegacyAogiriDir $LegacyAogiriDir -1
+  ${EndIf}
+  ${If} $LegacyAogiriDir != ""
+    !insertmacro PUBLISHER_ADOPT_LOCATION
+  ${EndIf}
   ReadRegStr $LegacyDir SHCTX "${LEGACY_PRODUCTKEY}" ""
   ; no trailing backslash, so the path compares and splits cleanly
   StrCpy $R8 $LegacyDir 1 -1
@@ -326,10 +370,20 @@ Var LegacyDefaultDir  ; where LynShen installs for this user by default
 
 !macro NSIS_HOOK_POSTINSTALL
   !insertmacro RENAME_MOVE_SHORTCUTS
+  ; Carry over LegacyInstallDir from an earlier publisher key if present, then
+  ; clean up the old publisher's Aogiri key now that MANUPRODUCTKEY is written.
+  ${If} $LegacyDir == ""
+    ReadRegStr $R8 SHCTX "${LEGACY_AOGIRI_PRODUCTKEY}" "LegacyInstallDir"
+    ${If} $R8 != ""
+      WriteRegStr SHCTX "${MANUPRODUCTKEY}" "LegacyInstallDir" "$R8"
+    ${EndIf}
+  ${EndIf}
   ; Where LynShen was, for the app's own look at what is left (renamed.rs).
   ${If} $LegacyDir != ""
     WriteRegStr SHCTX "${MANUPRODUCTKEY}" "LegacyInstallDir" "$LegacyDir"
   ${EndIf}
+  DeleteRegKey SHCTX "${LEGACY_AOGIRI_PRODUCTKEY}"
+  DeleteRegKey /ifempty SHCTX "Software\${LEGACY_PUBLISHER}"
   !insertmacro RENAME_MOVE_AUTOSTART
   !insertmacro ICONS_REFRESH
 !macroend

@@ -1401,6 +1401,11 @@ export function submitFeedback(ticket: Record<string, unknown>): Promise<Record<
 	return invoke('submit_feedback', { ticket });
 }
 
+/** Lists feedback tickets of the signed-in user (GET /api/desktop/feedback). */
+export function listFeedback(): Promise<unknown> {
+	return invoke('lynshen_list_feedback');
+}
+
 /** Anonymous usage counts by day (telemetry.svelte.ts). */
 export function sendTelemetry(install: string, days: { day: string; events: Record<string, number> }[]): Promise<void> {
 	return invoke('send_telemetry', { install, days });

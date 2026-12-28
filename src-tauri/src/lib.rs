@@ -1047,14 +1047,21 @@ fn lynshen_send(
     body: Option<&serde_json::Value>,
 ) -> Result<serde_json::Value, String> {
     let (api, token) = lynshen_session()?;
-    let url = format!("{api}{path}");
-    let request = ureq::request(method, &url)
+    let base = api.trim_end_matches('/');
+    let agent = ureq::AgentBuilder::new()
+        .timeout_connect(std::time::Duration::from_secs(10))
         .timeout(std::time::Duration::from_secs(30))
-        .set("Authorization", &format!("Bearer {token}"));
-    let response = match body {
-        Some(body) => request.send_json(body),
-        None => request.call(),
-    };
+        .build();
+    #[allow(clippy::result_large_err)]
+    let response = send_to_gateway_twin(base, |base| {
+        let request = agent
+            .request(method, &format!("{base}{path}"))
+            .set("Authorization", &format!("Bearer {token}"));
+        match body {
+            Some(body) => request.send_json(body),
+            None => request.call(),
+        }
+    });
     response
         .map_err(|e| match e {
             ureq::Error::Status(code, response) => {
@@ -1170,6 +1177,13 @@ fn submit_feedback(ticket: serde_json::Value) -> Result<serde_json::Value, Strin
     monoize_auth::gateway_key_send("POST", "/api/desktop/feedback", Some(ticket))
 }
 
+/// Lists the signed-in account's feedback tickets (GET /api/desktop/feedback),
+/// using the device key with www ↔ api twin-host failover.
+#[tauri::command(async)]
+fn lynshen_list_feedback() -> Result<serde_json::Value, String> {
+    monoize_auth::gateway_key_send("GET", "/api/desktop/feedback", None)
+}
+
 /// What the 更新 page shows and a bug report needs: this app's version, the
 /// engine it ships, the OS, and where the logs are. A command of the app
 /// (not the `app` plugin's getVersion, which a capability can leave out).
@@ -1237,11 +1251,20 @@ fn send_telemetry(app: AppHandle, install: String, days: serde_json::Value) -> R
         "arch": std::env::consts::ARCH,
         "days": days,
     });
-    ureq::post(&format!("{}/v1/public/telemetry", app_update::api_base()))
+    let base = app_update::api_base();
+    let agent = ureq::AgentBuilder::new()
+        .timeout_connect(std::time::Duration::from_secs(10))
         .timeout(std::time::Duration::from_secs(15))
-        .send_json(body)
+        .build();
+    #[allow(clippy::result_large_err)]
+    let res = send_to_gateway_twin(&base, |base| {
+        agent
+            .post(&format!("{base}/v1/public/telemetry"))
+            .send_json(&body)
+    });
+    res
         .map(|_| ())
-        .map_err(|error| error.to_string())
+    .map_err(|error| error.to_string())
 }
 
 /// DeepSeek account balance (https://api.deepseek.com/user/balance), using the
@@ -1644,7 +1667,7 @@ fn transcribe_audio(
 /// connection, a CDN error page), once more to the other domain, as the
 /// engine does (its backup node: www ↔ api).
 #[allow(clippy::result_large_err)] // ureq::Error, passed through as is
-fn send_to_gateway_twin(
+pub(crate) fn send_to_gateway_twin(
     base: &str,
     send: impl Fn(&str) -> Result<ureq::Response, ureq::Error>,
 ) -> Result<ureq::Response, ureq::Error> {
@@ -1658,6 +1681,43 @@ fn send_to_gateway_twin(
         Some(twin) if failed => send(&twin),
         _ => result,
     }
+}
+
+/// Whether `model` is a reasoning model whose OpenAI-compatible endpoint may
+/// reject an explicit `temperature` parameter (`o1`/`o3`/`o4`, `gpt-5`/`gpt-6`,
+/// `deepseek-r1`, or explicit `reasoning` variants).
+fn is_reasoning_model(model: &str) -> bool {
+    let lower = model.trim().to_ascii_lowercase();
+    let bare = lower.rsplit('/').next().unwrap_or(&lower);
+    let matches_o_series = |prefix: &str| {
+        bare == prefix
+            || bare
+                .strip_prefix(prefix)
+                .is_some_and(|rest| rest.starts_with('-') || rest.starts_with('.') || rest.starts_with('_'))
+    };
+    matches_o_series("o1")
+        || matches_o_series("o3")
+        || matches_o_series("o4")
+        || bare.starts_with("gpt-5")
+        || bare.starts_with("gpt-6")
+        || bare.contains("deepseek-r1")
+        || bare.contains("reasoning")
+}
+
+/// Builds the OpenAI chat-completions payload for [`generate_text`], omitting
+/// `temperature` on reasoning models.
+fn generate_text_chat_body(model: &str, system: &str, prompt: &str) -> serde_json::Value {
+    let mut body = serde_json::json!({
+        "model": model,
+        "messages": [
+            { "role": "system", "content": system },
+            { "role": "user", "content": prompt },
+        ],
+    });
+    if !is_reasoning_model(model) {
+        body["temperature"] = serde_json::json!(0.3);
+    }
+    body
 }
 
 /// One-shot LLM text generation (no agent, no chat pollution) — used for AI
@@ -1721,14 +1781,7 @@ fn generate_text(
             .map(|s| s.trim().to_string())
             .ok_or_else(|| format!("无法解析生成结果：{resp}"));
     }
-    let body = serde_json::json!({
-        "model": model,
-        "messages": [
-            { "role": "system", "content": system },
-            { "role": "user", "content": prompt },
-        ],
-        "temperature": 0.3,
-    });
+    let body = generate_text_chat_body(&model, &system, &prompt);
     let resp = send_to_gateway_twin(base, |base| {
         let mut req =
             ureq::post(&format!("{base}/chat/completions")).timeout(std::time::Duration::from_secs(90));
@@ -4167,6 +4220,7 @@ pub fn run() {
             put_cloud_settings,
             diagnostic_logs,
             submit_feedback,
+            lynshen_list_feedback,
             log_ui_error,
             send_telemetry,
             fetch_lynshen_models,
@@ -4341,7 +4395,7 @@ mod tests {
         assert!(ok(shell(&bash, &["--login", "-i"], &[("CHERE_INVOKING", "1")]), &[]));
         // Not a shell by name, unless the user's setting names it.
         assert!(!ok(shell(&tool, &[], &[]), &[]));
-        assert!(ok(shell(&tool, &[], &[]), &[tool.clone()]));
+        assert!(ok(shell(&tool, &[], &[]), std::slice::from_ref(&tool)));
         // Other flags or variables, a relative or missing program: refused.
         assert!(!ok(shell(&zsh, &["-c", "rm -rf ~"], &[]), &[]));
         assert!(!ok(shell(&zsh, &["-l"], &[("LD_PRELOAD", "/x.so")]), &[]));
@@ -5445,5 +5499,46 @@ mod tests {
         assert!(validate_git_args(&args(&["merge", "-s", "ours", "task/x"])).is_err());
         // worktree 不走通用校验入口。
         assert!(validate_git_args(&args(&["worktree", "list", "--porcelain"])).is_err());
+    }
+
+    #[test]
+    fn generate_text_omits_temperature_for_reasoning_models() {
+        for reasoning in [
+            "o1",
+            "o1-mini",
+            "o3",
+            "o3-pro",
+            "o4-mini",
+            "openai/o3-mini",
+            "gpt-5",
+            "gpt-5.4-mini",
+            "gpt-6.1-sol",
+            "openai/gpt-5.6-sol",
+            "deepseek-r1",
+            "deepseek/deepseek-r1-0528",
+            "grok-4.20-0309-reasoning",
+        ] {
+            let body = super::generate_text_chat_body(reasoning, "sys", "hi");
+            assert!(
+                body.get("temperature").is_none(),
+                "expected no temperature for {reasoning}: {body}"
+            );
+        }
+        for standard in [
+            "gpt-4o",
+            "gpt-4.1",
+            "claude-sonnet-4-6",
+            "deepseek-v4-flash",
+            "glm-5.3",
+            "kimi-k3",
+            "qwen3-coder",
+        ] {
+            let body = super::generate_text_chat_body(standard, "sys", "hi");
+            assert_eq!(
+                body.get("temperature"),
+                Some(&serde_json::json!(0.3)),
+                "expected temperature 0.3 for {standard}"
+            );
+        }
     }
 }

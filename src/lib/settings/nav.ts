@@ -112,6 +112,9 @@ export const ROWS: SearchRow[] = [
 	{ section: 'general', id: 'autostart', titleKey: 'settings.autostart.title', descKey: 'settings.autostart.hint' },
 	{ section: 'general', id: 'autostart-mode', titleKey: 'settings.autostart.mode', descKey: 'settings.autostart.modeHint' },
 	{ section: 'general', id: 'feedback', titleKey: 'settings.help.feedback' },
+	{ section: 'general', id: 'feedback-tickets', titleKey: 'settings.help.tickets' },
+	{ section: 'general', id: 'support-community', titleKey: 'settings.help.community' },
+	{ section: 'general', id: 'support-legal', titleKey: 'settings.help.legalLinks' },
 	{ section: 'general', id: 'telemetry', titleKey: 'settings.help.telemetry', descKey: 'settings.help.telemetryHint' },
 	{ section: 'shortcuts', id: 'shortcuts-reset', titleKey: 'settings.shortcuts.customize', descKey: 'settings.shortcuts.hint' },
 	// One row per action (ShortcutsSection), titled as in the ⌘/ list.

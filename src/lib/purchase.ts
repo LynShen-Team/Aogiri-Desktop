@@ -23,13 +23,15 @@ export interface StoreBalance {
 	actual_received_minor: string;
 }
 
-/** A product the desktop can buy (DP-C2); amounts in CNY fen. */
+/** A product the desktop can buy (DP-C2); amounts in minor units of `currency` (CNY fen / USD cents). */
 export interface StoreProduct {
 	id: string;
 	kind: 'balance' | 'plan';
 	name: string;
 	description: string;
 	price_minor: string;
+	/** ISO currency code when the product overrides the catalog's currency. */
+	currency?: string;
 	duration_seconds: number | null;
 	groups: string[];
 	windows: QuotaWindow[];
@@ -61,12 +63,16 @@ export interface PaymentOption {
 }
 
 export interface StoreCatalog {
+	currency: string;
 	products: StoreProduct[];
 	options: PaymentOption[];
 	custom: { product_id: string; min_minor: string; max_minor: string } | null;
 }
 
 export type OrderState = 'awaiting_payment' | 'expired' | 'paid' | 'completed' | 'closed' | 'refunded';
+
+/** Whether an order has been paid and can show an invoice link. */
+export const isPaidOrder = (state: OrderState): boolean => state === 'paid' || state === 'completed';
 
 /** The buyer's view of one order (DP-0.5). */
 export interface StoreOrder {
@@ -77,6 +83,7 @@ export interface StoreOrder {
 	name: string;
 	balance: StoreBalance | null;
 	amount_minor: string;
+	currency: string;
 	state: OrderState;
 	/** RFC 3339. */
 	expires_at: string;
@@ -131,12 +138,14 @@ function parseProduct(v: unknown): StoreProduct | null {
 	if (kind === 'balance' && !balance) return null;
 	const duration = typeof p.duration_seconds === 'number' && p.duration_seconds > 0 ? p.duration_seconds : null;
 	if (kind === 'plan' && duration == null) return null;
+	const currency = str(p.currency)?.trim().toUpperCase();
 	return {
 		id,
 		kind,
 		name: str(p.name) ?? '',
 		description: str(p.description) ?? '',
 		price_minor: price,
+		...(currency ? { currency } : {}),
 		duration_seconds: duration,
 		groups: Array.isArray(p.groups) ? p.groups.filter((g): g is string => typeof g === 'string') : [],
 		windows: Array.isArray(p.windows) ? p.windows.flatMap((w) => parseWindow(w) ?? []) : [],
@@ -186,6 +195,7 @@ export function parseCatalog(body: unknown): StoreCatalog | null {
 	const customMin = minor(c?.min_minor);
 	const customMax = minor(c?.max_minor);
 	return {
+		currency: str(b.currency)?.trim().toUpperCase() || 'CNY',
 		products: b.products.flatMap((p) => parseProduct(p) ?? []),
 		options: b.payment_options.flatMap((o) => parseOption(o) ?? []),
 		custom: customProduct && customMin && customMax ? { product_id: customProduct, min_minor: customMin, max_minor: customMax } : null
@@ -208,6 +218,7 @@ export function parseOrder(v: unknown): StoreOrder | null {
 		name: str(o.name) ?? '',
 		balance: parseBalance(o.balance),
 		amount_minor: amount,
+		currency: str(o.currency)?.trim().toUpperCase() || 'CNY',
 		state,
 		expires_at: expires,
 		created_at: str(o.created_at) ?? expires
@@ -242,13 +253,25 @@ function groupThousands(digits: string): string {
 	return digits.replace(/\B(?=(\d{3})+(?!\d))/g, ',');
 }
 
-/** CNY fen as yuan without a trailing ".00": "¥49", "¥23.45", "¥1,000". */
-export function yuan(fen: string): string {
-	if (!MINOR.test(fen)) return '—';
-	const value = BigInt(fen);
+/** Formats minor units (fen/cents) in `currency` without trailing ".00":
+ *  CNY → "¥49", USD → "$49", EUR → "€49", other ISO codes → "HKD 49". */
+export function formatMoney(minor: string, currency = 'CNY'): string {
+	if (!MINOR.test(minor)) return '—';
+	const value = BigInt(minor);
 	const cents = value % 100n;
 	const whole = groupThousands((value / 100n).toString());
-	return cents === 0n ? `¥${whole}` : `¥${whole}.${cents.toString().padStart(2, '0')}`;
+	const num = cents === 0n ? whole : `${whole}.${cents.toString().padStart(2, '0')}`;
+	const code = currency.trim().toUpperCase();
+	if (code === 'USD') return `$${num}`;
+	if (!code || code === 'CNY' || code === 'RMB') return `¥${num}`;
+	if (code === 'EUR') return `€${num}`;
+	if (code === 'GBP') return `£${num}`;
+	return `${code} ${num}`;
+}
+
+/** CNY fen as yuan without a trailing ".00": "¥49", "¥23.45", "¥1,000". */
+export function yuan(fen: string): string {
+	return formatMoney(fen, 'CNY');
 }
 
 /** CNY fen as 积分, as the website names a quota (PR #18 quotaCoinAmount):

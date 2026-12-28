@@ -158,17 +158,19 @@ async fn download(update: &Update, on_event: &Channel<DownloadEvent>) -> Result<
 
 /// The lowest version the LynShen server still accepts ("" when it names
 /// none or cannot be reached: an unreachable server never locks the app).
+/// Uses www ↔ api twin-host failover on transport errors or CDN error pages.
 #[tauri::command]
 pub async fn update_policy() -> String {
     let manifest = lynshen_manifest();
     let url = manifest.replace("/latest.json", "/policy");
     tauri::async_runtime::spawn_blocking(move || {
-        ureq::AgentBuilder::new()
+        let agent = ureq::AgentBuilder::new()
             .timeout_connect(Duration::from_secs(5))
             .timeout_read(Duration::from_secs(5))
-            .build()
-            .get(&url)
-            .call()
+            .build();
+        #[allow(clippy::result_large_err)]
+        let res = crate::send_to_gateway_twin(&url, |target| agent.get(target).call());
+        res
             .ok()
             .and_then(|response| response.into_json::<serde_json::Value>().ok())
             .and_then(|policy| policy["min_version"].as_str().map(str::to_string))
@@ -327,5 +329,17 @@ mod tests {
             "https://www.lynshen.org/v1/public/releases/desktop/latest.json".to_string(),
         ]));
         assert_eq!(flags, None);
+    }
+
+    #[test]
+    fn policy_url_has_www_api_twin() {
+        assert_eq!(
+            crate::monoize_auth::twin_url("https://www.lynshen.org/v1/public/releases/desktop/policy").as_deref(),
+            Some("https://api.lynshen.org/v1/public/releases/desktop/policy")
+        );
+        assert_eq!(
+            crate::monoize_auth::twin_url("https://api.lynshen.org/v1/public/releases/desktop/policy").as_deref(),
+            Some("https://www.lynshen.org/v1/public/releases/desktop/policy")
+        );
     }
 }

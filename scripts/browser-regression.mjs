@@ -289,14 +289,14 @@ try {
   await gatewayRow.click();
   const gatewayForm = gp.getByRole('dialog');
   const route = (i) => gatewayForm.getByTestId('gateway-routes').locator('.route').nth(i);
-  await expect(route(0)).toHaveText(/^Claude\s*https:\/\/www\.lynshen\.org\/v1\/messages$/);
-  await expect(route(1)).toHaveText(/^GPT\s*https:\/\/www\.lynshen\.org\/v1\/responses$/);
-  await expect(route(2)).toHaveText(/^其他模型\s*https:\/\/www\.lynshen\.org\/v1\/chat\/completions$/);
-  await expect(gatewayForm.getByTestId('backup-node')).toHaveText('备用节点 https://api.lynshen.org');
+  await expect(route(0)).toHaveText(/^Claude\s*https:\/\/api\.lynshen\.org\/v1\/messages$/);
+  await expect(route(1)).toHaveText(/^GPT\s*https:\/\/api\.lynshen\.org\/v1\/responses$/);
+  await expect(route(2)).toHaveText(/^其他模型\s*https:\/\/api\.lynshen\.org\/v1\/chat\/completions$/);
+  await expect(gatewayForm.getByTestId('backup-node')).toHaveText('备用节点 https://www.lynshen.org');
   await expect(gatewayForm.getByTestId('request-url')).toHaveCount(0);
   await expect(gatewayForm.getByText('其他模型的端点格式')).toBeVisible();
   await gatewayForm.getByRole('button',{name:'Responses',exact:true}).click();
-  await expect(route(2)).toHaveText(/^其他模型\s*https:\/\/www\.lynshen\.org\/v1\/responses$/);
+  await expect(route(2)).toHaveText(/^其他模型\s*https:\/\/api\.lynshen\.org\/v1\/responses$/);
   await gp.keyboard.press('Escape');
   await expect(gatewayForm).toHaveCount(0);
   await gp.close();
@@ -366,7 +366,7 @@ try {
   await expect(providerForm.getByRole('button',{name:/^改用 /})).toHaveCount(0);
   await providerForm.getByRole('button',{name:'Anthropic',exact:true}).click();
   await expect(requestUrl).toHaveText('请求地址 https://www.lynshen.org/anthropic/v1/messages');
-  await expect(providerForm.getByText(/多数中转站（包括 LynShen）不支持这个路径/)).toBeVisible();
+  await expect(providerForm.getByText(/多数 API 网关（包括 LynShen）不支持这个路径/)).toBeVisible();
   await providerForm.getByRole('button',{name:'改用 https://www.lynshen.org/v1',exact:true}).click();
   await expect(field('Base URL')).toHaveValue('https://www.lynshen.org/v1');
   await expect(requestUrl).toHaveText('请求地址 https://www.lynshen.org/v1/messages');
@@ -3424,9 +3424,9 @@ try {
   await expect(acctPage.getByText('未登录')).toHaveCount(0);
   await expect(acctPage.locator('#account-login')).toHaveCount(0);
   await expect(acctPage.locator('.acct-profile')).toContainText('Test user', {timeout:10000});
-  // The page: profile, then 套餐与余额 / 用量 / 更多 / 登录 as full-width
+  // The page: profile, then 套餐与余额 / 用量 / 更多 / 支持与条款 / 登录 as full-width
   // groups; 重新登录 and 退出登录 are quiet rows at the bottom.
-  await expect(acctPage.locator('.sec h3')).toHaveText(['套餐与余额', '用量', '更多', '登录']);
+  await expect(acctPage.locator('.sec h3')).toHaveText(['套餐与余额', '用量', '更多', '支持与条款', '登录']);
   await expect(acctPage.locator('#set-account-noplan')).toContainText('没有套餐');
   await expect(acctPage.locator('#set-account-currency')).toContainText('显示货币');
   // 购买套餐 and 充值 open Settings → 套餐与充值 in the app, not the website.

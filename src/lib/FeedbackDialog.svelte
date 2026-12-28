@@ -1,4 +1,6 @@
 <script lang="ts" module>
+	import type { FeedbackCategory } from '$lib/feedback';
+
 	/** Where the report goes. The desktop app sends it itself; the phone page
 	 *  (no LynShen key of its own) through the computer it is paired with,
 	 *  which also reads its own logs (`remote` below). */
@@ -7,7 +9,7 @@
 		computer: string;
 		/** This page's version and platform, for the ticket. */
 		client: { version: string; os: string };
-		send(ticket: { title: string; body: string; category: 'bug' | 'feature'; app_version: string; os: string; attachments: { name: string; type: string; data_url: string }[]; with_logs: boolean }): Promise<{ ticket_no?: unknown }>;
+		send(ticket: { title: string; body: string; category: FeedbackCategory; app_version: string; os: string; attachments: { name: string; type: string; data_url: string }[]; with_logs: boolean }): Promise<{ ticket_no?: unknown }>;
 	}
 </script>
 
@@ -36,13 +38,13 @@
 	import { telemetry } from '$lib/telemetry.svelte';
 	import { t } from '$lib/i18n';
 
-	let { onClose, remote }: { onClose: () => void; remote?: FeedbackRemote } = $props();
+	let { onClose, onSubmitted, remote }: { onClose: () => void; onSubmitted?: () => void; remote?: FeedbackRemote } = $props();
 
 	/** Screenshots: 2 at most, each under 2 MB (the ticket's limits). */
 	const MAX_SHOTS = 2;
 	const MAX_SHOT_BYTES = 2 * 1024 * 1024;
 
-	let kind = $state<'bug' | 'idea'>('bug');
+	let kind = $state<FeedbackCategory>('bug');
 	let title = $state('');
 	let body = $state(loadComposerText('feedback'));
 	$effect(() => saveComposerText('feedback', body));
@@ -111,7 +113,7 @@
 				const ticket = await remote.send({
 					title: title.trim(),
 					body: `${body.trim()}\n\n---\n${environment}`,
-					category: kind === 'bug' ? 'bug' : 'feature',
+					category: kind,
 					app_version: remote.client.version.slice(0, 64),
 					os: remote.client.os.slice(0, 64),
 					attachments,
@@ -120,6 +122,7 @@
 				body = '';
 				saveComposerText('feedback', '');
 				toast.success(t('shell.feedback.sent', { no: ticket.ticket_no ? `#${ticket.ticket_no}` : '' }), { duration: 8000 });
+				onSubmitted?.();
 				onClose();
 				return;
 			}
@@ -136,7 +139,7 @@
 			const ticket = await submitFeedback({
 				title: title.trim(),
 				body: `${body.trim()}\n\n---\n${environment}`,
-				category: kind === 'bug' ? 'bug' : 'feature',
+				category: kind,
 				app_version: version.slice(0, 64),
 				os: (about ? `${platform()} ${about.arch}` : platform()).slice(0, 64),
 				attachments
@@ -147,6 +150,7 @@
 			// the stored draft here or it comes back next time.
 			saveComposerText('feedback', '');
 			toast.success(t('shell.feedback.sent', { no: ticket.ticket_no ? `#${ticket.ticket_no}` : '' }), { duration: 8000 });
+			onSubmitted?.();
 			onClose();
 		} catch (e) {
 			const message = e instanceof Error ? e.message : String(e);
@@ -164,12 +168,17 @@
 		bind:value={kind}
 		options={[
 			{ value: 'bug', label: t('shell.feedback.kindBug') },
-			{ value: 'idea', label: t('shell.feedback.kindIdea') }
+			{ value: 'feature', label: t('shell.feedback.kindIdea') },
+			{ value: 'other', label: t('shell.feedback.kindOther') }
 		]}
 	/>
 	<label class="field">
 		<span>{t('shell.feedback.titleLabel')}</span>
-		<input bind:value={title} maxlength="200" placeholder={t(kind === 'bug' ? 'shell.feedback.titleBug' : 'shell.feedback.titleIdea')} />
+		<input
+			bind:value={title}
+			maxlength="200"
+			placeholder={t(kind === 'bug' ? 'shell.feedback.titleBug' : kind === 'feature' ? 'shell.feedback.titleIdea' : 'shell.feedback.titleOther')}
+		/>
 	</label>
 	<label class="field">
 		<span>{t('shell.feedback.bodyLabel')}</span>
@@ -177,7 +186,7 @@
 			bind:value={body}
 			rows="6"
 			maxlength="9000"
-			placeholder={t(kind === 'bug' ? 'shell.feedback.bodyBug' : 'shell.feedback.bodyIdea')}
+			placeholder={t(kind === 'bug' ? 'shell.feedback.bodyBug' : kind === 'feature' ? 'shell.feedback.bodyIdea' : 'shell.feedback.bodyOther')}
 			onpaste={onPaste}
 		></textarea>
 	</label>

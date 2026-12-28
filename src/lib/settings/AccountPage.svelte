@@ -26,6 +26,7 @@
 	import Segmented from '$lib/ui/Segmented.svelte';
 	import SettingsSection from './SettingsSection.svelte';
 	import SettingsRow from './SettingsRow.svelte';
+	import SupportLinksRows from './SupportLinksRows.svelte';
 	import { toast } from '$lib/ui/toast.svelte';
 	import { AVATAR_ACCEPT } from '$lib/accountAvatar';
 	import { accountAvatar } from '$lib/accountAvatar.svelte';
@@ -213,6 +214,10 @@
 			{#if link.external}<ArrowSquareOutIcon size={14} />{:else}<CaretRightIcon size={14} />{/if}
 		</button>
 	{/each}
+</SettingsSection>
+
+<SettingsSection title={t('settings.help.supportSection')}>
+	<SupportLinksRows {web} communityId="account-community" legalId="account-legal" />
 </SettingsSection>
 
 <!-- Quiet, at the bottom: the whole row is the button. -->

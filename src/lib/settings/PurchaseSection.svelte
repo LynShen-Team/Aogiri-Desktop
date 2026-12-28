@@ -12,6 +12,7 @@
 	import { prefs } from '$lib/prefs.svelte';
 	import { balanceWithBonusText, type BalanceInfo } from '$lib/money';
 	import { openExternal } from '$lib/openExternal';
+	import { webUrl } from '$lib/links';
 	import { account } from '$lib/accountSession.svelte';
 	import { GatewayError, fetchMonoizeBalance, fetchStoreCatalog, fetchStoreOrders, readConfig } from '$lib/protocol';
 	import { planDate, planDevicesText } from '$lib/trial';
@@ -19,6 +20,8 @@
 	import { purchases } from '$lib/purchase.svelte';
 	import {
 		durationText,
+		formatMoney,
+		isPaidOrder,
 		optionsFor,
 		parseCatalog,
 		parseOrders,
@@ -27,7 +30,6 @@
 		resumable,
 		windowRule,
 		withinMinor,
-		yuan,
 		type StoreCatalog,
 		type StoreOrder,
 		type StoreProduct
@@ -139,13 +141,19 @@
 		void loadOrders();
 	}
 
-	const orderTitle = (o: StoreOrder) => (o.kind === 'plan' ? `${o.name} · ${yuan(o.amount_minor)}` : t('settings.purchase.topUpTitle', { amount: yuan(o.amount_minor) }));
+	const priceOf = (minor: string, currency?: string) => formatMoney(minor, currency ?? catalog?.currency ?? 'CNY');
+	const orderTitle = (o: StoreOrder) =>
+		o.kind === 'plan'
+			? `${o.name} · ${formatMoney(o.amount_minor, o.currency)}`
+			: t('settings.purchase.topUpTitle', { amount: formatMoney(o.amount_minor, o.currency) });
 	const when = (iso: string) => new Date(iso).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' });
 	// The state and time; a top-up with a bonus also what it credits.
 	const orderLine = (o: StoreOrder) =>
 		[
 			t(`settings.purchase.orderState.${o.state}`),
-			...(o.balance && o.balance.actual_received_minor !== o.amount_minor ? [t('settings.purchase.receive', { amount: yuan(o.balance.actual_received_minor) })] : []),
+			...(o.balance && o.balance.actual_received_minor !== o.amount_minor
+				? [t('settings.purchase.receive', { amount: formatMoney(o.balance.actual_received_minor, o.currency) })]
+				: []),
 			when(o.created_at)
 		].join(' · ');
 	// The plan in force: the gateway marks it (`renewal`), else by its name.
@@ -197,14 +205,14 @@
 			<SettingsRow
 				title={p.name}
 				tag={isCurrent(p) ? t('settings.purchase.inUse') : undefined}
-				description={[t('settings.purchase.price', { price: yuan(p.price_minor), duration: durationText(p.duration_seconds) }), ...p.windows.map(windowRule)].join(' · ')}
+				description={[t('settings.purchase.price', { price: priceOf(p.price_minor, p.currency), duration: durationText(p.duration_seconds) }), ...p.windows.map(windowRule)].join(' · ')}
 			>
 				{#snippet detail()}
 					{#if p.description.trim()}<span class="about" title={p.description}>{p.description}</span>{/if}
 				{/snippet}
 				{#if p.upgrade}
 					<!-- A higher plan: the gateway's price for moving up now. -->
-					<span class="quote">{t('settings.purchase.upgradeQuote', { price: yuan(p.upgrade.price_minor) })}</span>
+					<span class="quote">{t('settings.purchase.upgradeQuote', { price: priceOf(p.upgrade.price_minor, p.currency) })}</span>
 					<Button size="sm" onclick={() => buy(p)} disabled={optionsOf(p.upgrade.price_minor).length === 0}>{t('settings.purchase.upgrade')}</Button>
 				{:else if p.downgrade}
 					<!-- No downgrade: a lower plan is listed, not offered. -->
@@ -225,9 +233,9 @@
 		<SettingsSection title={t('settings.purchase.topUpSection')} description={t('settings.purchase.topUpHint')} id="purchase-topup">
 			{#each packs as p (p.id)}
 				<SettingsRow
-					title={yuan(p.price_minor)}
+					title={priceOf(p.price_minor, p.currency)}
 					description={p.balance && p.balance.bonus_minor !== '0'
-						? t('settings.purchase.receiveBonus', { amount: yuan(p.balance.actual_received_minor), bonus: yuan(p.balance.bonus_minor) })
+						? t('settings.purchase.receiveBonus', { amount: priceOf(p.balance.actual_received_minor, p.currency), bonus: priceOf(p.balance.bonus_minor, p.currency) })
 						: undefined}
 				>
 					<Button size="sm" onclick={() => buy(p)} disabled={optionsOf(p.price_minor).length === 0}>{t('settings.purchase.topUp')}</Button>
@@ -238,14 +246,14 @@
 					id="purchase-custom"
 					title={t('settings.purchase.customAmount')}
 					description={customWrong
-						? t('settings.purchase.customInvalid', { min: yuan(catalog.custom.min_minor), max: yuan(catalog.custom.max_minor) })
-						: t('settings.purchase.customHint', { min: yuan(catalog.custom.min_minor), max: yuan(catalog.custom.max_minor) })}
+						? t('settings.purchase.customInvalid', { min: priceOf(catalog.custom.min_minor), max: priceOf(catalog.custom.max_minor) })
+						: t('settings.purchase.customHint', { min: priceOf(catalog.custom.min_minor), max: priceOf(catalog.custom.max_minor) })}
 				>
 					<input
 						class="custom"
 						class:bad={customWrong}
 						inputmode="decimal"
-						placeholder={t('settings.purchase.customPlaceholder')}
+						placeholder={catalog.currency === 'USD' ? 'USD' : t('settings.purchase.customPlaceholder')}
 						aria-label={t('settings.purchase.customLabel')}
 						aria-invalid={customWrong}
 						bind:value={customText}
@@ -264,6 +272,11 @@
 					{#if canResume(o)}
 						<Button size="sm" onclick={() => resume(o)}>{t('settings.purchase.resume')}</Button>
 					{/if}
+					{#if isPaidOrder(o.state)}
+						<Button size="sm" variant="ghost" onclick={() => openExternal(webUrl(web, '/dashboard/orders'))}>
+							{t('settings.purchase.invoice')} <ArrowSquareOutIcon size={13} />
+						</Button>
+					{/if}
 				</SettingsRow>
 			{/each}
 		</SettingsSection>
@@ -276,6 +289,7 @@
 	{#key buying}
 		<CheckoutDialog
 			product={buying.product}
+			currency={buying.product.currency ?? catalog.currency}
 			customMinor={buying.customMinor}
 			options={optionsOf(buying.customMinor ?? priceNow(buying.product))}
 			currentPlan={plan}
