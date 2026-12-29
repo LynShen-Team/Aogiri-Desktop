@@ -3797,7 +3797,7 @@ try {
     await expect.poll(async () => (await ops('device_revoke')).map((o) => o.device)).toEqual(['dev-tg-1']);
     await expect(bot.getByText('Chad Li (@chadli)')).toHaveCount(0);
     // Adding a bot: the token and the proxy are checked before anything is sent.
-    await cp.getByRole('button', {name:'添加', exact:true}).click();
+    await cp.locator('.settings').getByRole('button', {name:'添加', exact:true}).click();
     const form = cp.locator('form.form');
     await form.locator('input[type=password]').fill('123:short');
     await form.locator('input').nth(1).fill('socks5://127.0.0.1:7891');
@@ -3809,13 +3809,12 @@ try {
     await form.getByRole('button', {name:'连接', exact:true}).click();
     await expect(cp.getByRole('heading', {name:'Telegram · @aogiri_work_bot'})).toBeVisible();
     assert.deepEqual((await ops('connector_add')).map((o) => [o.platform, o.proxy]), [['telegram', 'http://127.0.0.1:7890']]);
-    // 远程访问 lists the phones; the chat accounts live on 聊天连接.
-    await cp.getByRole('button', {name:'远程访问', exact:true}).click();
-    await expect(cp.getByText('iPhone', {exact:true})).toBeVisible();
-    await expect(cp.getByText('Second (@second)')).toHaveCount(0);
+    // 远程访问 lists the phones; the chat accounts live under 聊天连接.
+    await expect(cp.locator('#set-remote').getByText('iPhone', {exact:true})).toBeVisible();
+    await expect(cp.locator('#set-remote').getByText('Second (@second)')).toHaveCount(0);
     await cp.goto(base + '?shell&settings=chat&chats=old');
     await expect(cp.getByText('当前的后台服务不支持聊天连接，更新后可用。')).toBeVisible({timeout:30000});
-    await expect(cp.getByRole('button', {name:'添加', exact:true})).toBeDisabled();
+    await expect(cp.locator('.settings').getByRole('button', {name:'添加', exact:true})).toBeDisabled();
     // Discord and QQ: a server invite, QQ's note, no proxy and no QR code
     // for QQ, and its own fields when adding one.
     await cp.goto(base + '?shell&settings=chat&chats=all');
@@ -3828,7 +3827,7 @@ try {
     await expect(qqBot.locator('.qr svg')).toHaveCount(0);
     await cp.locator('#set-chat-dc-7a1b').getByRole('button', {name:'加入服务器', exact:true}).click();
     await expect.poll(() => cp.evaluate(() => window.__calls.filter((c) => c.command === 'plugin:opener|open_url').map((c) => c.args.url))).toContain('https://discord.com/oauth2/authorize?client_id=777&scope=bot&permissions=0');
-    await cp.getByRole('button', {name:'添加', exact:true}).click();
+    await cp.locator('.settings').getByRole('button', {name:'添加', exact:true}).click();
     const addForm = cp.locator('form.form');
     await addForm.getByRole('button', {name:'Discord', exact:true}).click();
     await addForm.locator('input[type=password]').fill('not-a-token');
