@@ -4352,7 +4352,9 @@ try {
     const sp = await browser.newPage({viewport: {width: 1280, height: 900}});
     sp.on('pageerror', (e) => errors.push(e.message));
     await sp.goto(base + '?shell&settings=appearance');
-    await expect(sp.locator('#set-scheme-dark')).toBeVisible({timeout: 60000});
+    await expect(sp.locator('#set-theme')).toBeVisible({timeout: 60000});
+    await sp.locator('#set-theme').getByRole('radio', {name: '深色'}).click();
+    await expect(sp.locator('#set-scheme-dark')).toBeVisible();
     const token = (name) => sp.evaluate((n) => getComputedStyle(document.documentElement).getPropertyValue(n).trim(), name);
     // Built-in default + 7 curated high-contrast dark presets (4×2 grid, no DIY picker).
     await expect(sp.locator('#set-scheme-dark [role="radio"]')).toHaveCount(8);
