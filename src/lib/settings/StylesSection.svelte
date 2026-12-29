@@ -187,8 +187,11 @@
 
 <style>
 	.selw {
-		width: 260px;
+		width: 180px;
 		max-width: 100%;
+	}
+	.block {
+		padding: 14px 0 16px;
 	}
 	.lede {
 		margin: 0;

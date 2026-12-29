@@ -409,20 +409,23 @@ body {
 .effort-max {
 	background: linear-gradient(
 		90deg,
-		var(--effort-accent) 0%,
-		color-mix(in oklab, var(--effort-accent) 35%, var(--accent-bright)) 25%,
-		var(--effort-accent) 50%,
-		color-mix(in oklab, var(--effort-accent) 35%, var(--accent-bright)) 75%,
-		var(--effort-accent) 100%
+		var(--text) 0%,
+		color-mix(in oklab, var(--effort-accent) 55%, var(--text)) 25%,
+		var(--text) 50%,
+		color-mix(in oklab, var(--effort-accent) 55%, var(--text)) 75%,
+		var(--text) 100%
 	);
 	background-size: 200% 100%;
 	-webkit-background-clip: text;
 	background-clip: text;
 	background-position: 30% 0;
-	/* Labels set their own colour in scoped styles, which outrank a global
-	   class. The gradient stands still: a sweep across it repainted the
-	   composer (and the glass behind it) every frame while Max was picked. */
 	color: transparent !important;
+	animation: sweep 4.2s linear infinite;
+}
+@media (prefers-reduced-motion: reduce) {
+	.effort-max {
+		animation: none;
+	}
 }
 @keyframes fade {
 	from {
@@ -793,4 +796,51 @@ input[type='number'] {
 	-webkit-backdrop-filter: var(--glass-filter);
 	backdrop-filter: var(--glass-filter);
 	pointer-events: none;
+}
+
+/* Shared tactile micro-animations for sidebar, settings, and toolbar icons. */
+@keyframes ico-wiggle {
+	0% {
+		transform: rotate(0deg) scale(1);
+	}
+	25% {
+		transform: rotate(-10deg) scale(1.08);
+	}
+	55% {
+		transform: rotate(9deg) scale(1.08);
+	}
+	80% {
+		transform: rotate(-4deg) scale(1.03);
+	}
+	100% {
+		transform: rotate(0deg) scale(1);
+	}
+}
+@keyframes ico-bounce {
+	0% {
+		transform: translateY(0) scale(1);
+	}
+	35% {
+		transform: translateY(-2.5px) scale(1.08);
+	}
+	65% {
+		transform: translateY(0.5px) scale(0.98);
+	}
+	100% {
+		transform: translateY(0) scale(1);
+	}
+}
+@keyframes ico-pulse {
+	0% {
+		transform: scale(1);
+	}
+	40% {
+		transform: scale(1.16);
+	}
+	72% {
+		transform: scale(0.96);
+	}
+	100% {
+		transform: scale(1);
+	}
 }

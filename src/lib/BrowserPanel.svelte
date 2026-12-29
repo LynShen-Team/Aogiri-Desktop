@@ -59,19 +59,24 @@
 
 <div class="bp">
 	<form class="bar" onsubmit={go}>
-		<IconButton size="sm" type="button" onclick={() => browser.goBack()} label="back" title={t('dock.browser.back')}><ArrowLeftIcon size={14} /></IconButton>
-		<IconButton size="sm" type="button" onclick={() => browser.goForward()} label="forward" title={t('dock.browser.forward')}><ArrowRightIcon size={14} /></IconButton>
-		<IconButton size="sm" type="button" onclick={() => browser.reload()} label="reload" title={t('dock.browser.reload')}>
-			<ArrowClockwiseIcon size={13} class={browser.loading ? 'spin' : undefined} />
-		</IconButton>
-		<input
-			class="url"
-			bind:value={urlInput}
-			placeholder={t('dock.browser.urlPlaceholder')}
-			spellcheck="false"
-			autocomplete="off"
-			onfocus={(e) => (e.currentTarget as HTMLInputElement).select()}
-		/>
+		<div class="nav-cluster">
+			<IconButton size="sm" type="button" onclick={() => browser.goBack()} label="back" title={t('dock.browser.back')}><ArrowLeftIcon size={14} /></IconButton>
+			<IconButton size="sm" type="button" onclick={() => browser.goForward()} label="forward" title={t('dock.browser.forward')}><ArrowRightIcon size={14} /></IconButton>
+			<IconButton size="sm" type="button" onclick={() => browser.reload()} label="reload" title={t('dock.browser.reload')}>
+				<ArrowClockwiseIcon size={13} class={browser.loading ? 'spin' : undefined} />
+			</IconButton>
+		</div>
+		<label class="url-wrap">
+			<span class="url-ico" aria-hidden="true"><GlobeIcon size={13} /></span>
+			<input
+				class="url"
+				bind:value={urlInput}
+				placeholder={t('dock.browser.urlPlaceholder')}
+				spellcheck="false"
+				autocomplete="off"
+				onfocus={(e) => (e.currentTarget as HTMLInputElement).select()}
+			/>
+		</label>
 		<button
 			type="button"
 			class="pick"
@@ -104,7 +109,7 @@
 	<div class="ph" bind:this={placeholder}>
 		{#if !browser.created}
 			<div class="empty">
-				<GlobeIcon size={22} />
+				<span class="empty-ico" aria-hidden="true"><GlobeIcon size={20} weight="duotone" /></span>
 				<p>{t('dock.browser.empty')}</p>
 				<span>{t('dock.browser.emptyHint')}</span>
 			</div>
@@ -121,9 +126,42 @@
 	.bar {
 		display: flex;
 		align-items: center;
-		gap: 4px;
-		padding: 7px 8px;
+		gap: 6px;
+		padding: 8px 10px;
+		background: var(--bg);
 		border-bottom: 1px solid var(--hairline);
+		flex-shrink: 0;
+	}
+	.nav-cluster {
+		display: inline-flex;
+		align-items: center;
+		gap: 1px;
+		flex-shrink: 0;
+	}
+	.url-wrap {
+		flex: 1;
+		min-width: 0;
+		height: 30px;
+		display: flex;
+		align-items: center;
+		gap: 6px;
+		padding: 0 11px;
+		border-radius: var(--r-full);
+		background: var(--surface);
+		border: 1px solid var(--hairline);
+		cursor: text;
+		transition:
+			border-color var(--t-fast) var(--ease-out),
+			background var(--t-fast) var(--ease-out);
+	}
+	.url-wrap:focus-within {
+		background: var(--bg);
+		border-color: color-mix(in oklab, var(--accent) 50%, var(--border));
+	}
+	.url-ico {
+		display: inline-flex;
+		align-items: center;
+		color: var(--dim2);
 		flex-shrink: 0;
 	}
 	.url {
@@ -132,26 +170,31 @@
 		font-family: var(--font-mono);
 		font-size: var(--fs-xs);
 		color: var(--text);
-		background: var(--surface);
-		border: 1px solid var(--border);
-		border-radius: var(--r-sm);
-		padding: 5px 8px;
+		background: none;
+		border: none;
+		padding: 0;
 		outline: none;
 	}
-	.url:focus {
-		border-color: color-mix(in oklab, var(--accent) 45%, var(--border));
+	.url::placeholder {
+		color: var(--dim2);
 	}
 	.pick {
 		display: inline-flex;
 		align-items: center;
 		justify-content: center;
-		padding: 5px;
-		border: none;
-		border-radius: var(--r-sm);
+		width: 28px;
+		height: 28px;
+		padding: 0;
+		border: 1px solid transparent;
+		border-radius: var(--r-md);
 		background: none;
 		color: var(--dim);
 		cursor: pointer;
 		flex-shrink: 0;
+		transition:
+			background var(--t-fast) var(--ease-out),
+			border-color var(--t-fast) var(--ease-out),
+			color var(--t-fast) var(--ease-out);
 	}
 	.pick:hover:not(:disabled) {
 		background: var(--surface2);
@@ -261,6 +304,18 @@
 		padding: 20px;
 		color: var(--dim2);
 		text-align: center;
+	}
+	.empty-ico {
+		display: inline-flex;
+		align-items: center;
+		justify-content: center;
+		width: 44px;
+		height: 44px;
+		margin-bottom: 4px;
+		border-radius: var(--r-full);
+		background: var(--surface);
+		border: 1px solid var(--hairline);
+		color: var(--dim);
 	}
 	.empty p {
 		margin: 0;

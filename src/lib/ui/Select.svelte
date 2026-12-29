@@ -1,7 +1,6 @@
 <script lang="ts">
 	import { overBrowser } from '$lib/browser.svelte';
 	import { popOut } from '$lib/ui/motion';
-	import CaretDownIcon from 'phosphor-svelte/lib/CaretDownIcon';
 	import CheckIcon from 'phosphor-svelte/lib/CheckIcon';
 	import type { Snippet } from 'svelte';
 	import { t } from '$lib/i18n';
@@ -41,7 +40,12 @@
 				<span class="ph">{placeholder || t('common.select')}</span>
 			{/if}
 		</span>
-		<span class="chev" class:up={open}><CaretDownIcon size={15} /></span>
+		<span class="chev" class:up={open} aria-hidden="true">
+			<svg width="11" height="12" viewBox="0 0 11 12" fill="none">
+				<path d="M2.75 4.25L5.5 1.5L8.25 4.25" stroke="currentColor" stroke-width="1.35" stroke-linecap="round" stroke-linejoin="round" />
+				<path d="M2.75 7.75L5.5 10.5L8.25 7.75" stroke="currentColor" stroke-width="1.35" stroke-linecap="round" stroke-linejoin="round" />
+			</svg>
+		</span>
 	</button>
 	{#if open}
 		<button class="backdrop" aria-label={t('common.close')} onclick={() => (open = false)}></button>
@@ -65,30 +69,41 @@
 		position: relative;
 		width: 100%;
 	}
+	/* Aogiri editorial select trigger with crisp double-chevron indicator. */
 	.trigger {
 		display: flex;
 		align-items: center;
 		gap: 8px;
 		width: 100%;
-		min-height: 32px;
-		padding: 6px 10px;
+		min-width: 108px;
+		min-height: 28px;
+		padding: 3px 8px 3px 10px;
 		background: var(--surface2);
 		border: 1px solid var(--border);
 		border-radius: var(--r-sm);
 		color: var(--text);
-		font-size: var(--fs-sm);
+		font-size: 12.5px;
 		line-height: 18px;
 		cursor: pointer;
 		text-align: left;
-		transition: border-color var(--t-fast) var(--ease-out);
+		transition:
+			background var(--t-fast) var(--ease-out),
+			border-color var(--t-fast) var(--ease-out);
+	}
+	:global([data-theme='light']) .trigger {
+		background: var(--panel);
 	}
 	.trigger:disabled {
 		opacity: 0.5;
 		cursor: default;
 	}
-	.trigger:hover,
+	.trigger:hover:not(:disabled),
 	.trigger.open {
 		border-color: var(--border-strong);
+	}
+	.trigger:focus-visible {
+		outline: 2px solid var(--brand);
+		outline-offset: 1px;
 	}
 	.cur {
 		flex: 1;
@@ -97,18 +112,26 @@
 		align-items: center;
 		gap: 8px;
 		overflow: hidden;
+		white-space: nowrap;
 	}
 	.ph {
 		color: var(--dim2);
 	}
 	.chev {
 		display: inline-flex;
+		align-items: center;
+		justify-content: center;
+		width: 16px;
+		height: 18px;
+		margin-right: -2px;
+		border-radius: 4px;
 		color: var(--dim);
 		flex-shrink: 0;
-		transition: transform var(--t-med) var(--ease-spring);
+		transition: color var(--t-fast) var(--ease-out);
 	}
-	.chev.up {
-		transform: rotate(180deg);
+	.trigger.open .chev,
+	.trigger:hover:not(:disabled) .chev {
+		color: var(--text);
 	}
 	.backdrop {
 		position: fixed;
@@ -118,20 +141,26 @@
 		z-index: 30;
 		cursor: default;
 	}
+	/* Frosted Aogiri popover menu surface. */
 	.menu {
 		position: absolute;
 		top: calc(100% + 5px);
-		left: 0;
 		right: 0;
+		left: auto;
+		min-width: max(100%, 144px);
+		width: max-content;
+		max-width: min(320px, calc(100vw - 32px));
 		z-index: 31;
 		max-height: 240px;
 		overflow-y: auto;
 		overscroll-behavior: contain;
 		padding: 4px;
-		background: var(--panel);
+		background: var(--glass-strong);
+		-webkit-backdrop-filter: var(--glass-blur);
+		backdrop-filter: var(--glass-blur);
 		border-radius: var(--r-lg);
 		box-shadow: var(--shadow-pop);
-		transform-origin: bottom left;
+		transform-origin: top left;
 		animation: pop-in var(--t-pop) var(--ease-enter);
 	}
 	.opt {
@@ -139,16 +168,17 @@
 		align-items: center;
 		gap: 8px;
 		width: 100%;
-		min-height: 28px;
-		padding: 4px 8px;
+		min-height: 26px;
+		padding: 3px 8px;
 		border: none;
 		background: none;
 		color: var(--text);
-		font-size: var(--fs-sm);
+		font-size: 12.5px;
 		line-height: 18px;
 		border-radius: var(--r-md);
 		cursor: pointer;
 		text-align: left;
+		transition: background var(--t-fast) var(--ease-out);
 	}
 	.opt-group {
 		padding: 6px 8px 2px;
@@ -161,11 +191,13 @@
 		margin-top: 3px;
 		border-top: 1px solid var(--hairline);
 	}
-	.opt:hover {
-		background: var(--surface2);
-	}
+	.opt:hover,
 	.opt.on {
 		background: var(--surface2);
+		color: var(--text);
+	}
+	.opt.on {
+		font-weight: 500;
 	}
 	.opt-c {
 		flex: 1;
@@ -174,9 +206,10 @@
 		align-items: center;
 		gap: 8px;
 		overflow: hidden;
+		white-space: nowrap;
 	}
 	:global(.opt-chk) {
-		color: var(--accent-bright);
+		color: var(--text);
 		flex-shrink: 0;
 	}
 	.opt-empty {

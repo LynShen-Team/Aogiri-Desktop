@@ -1821,35 +1821,46 @@ fn project_root() -> String {
     resolve_cwd().display().to_string()
 }
 
-/// Where conversations outside any project run: `~/Documents/LynShen`.
-/// `create` makes it when missing; resolving the path alone touches nothing
-/// (macOS asks before an app first reads or writes Documents).
+/// Where conversations outside any project run: `~/.aogiri/workspaces`.
+/// Placed outside TCC-protected folders (such as `~/Documents`) so startup
+/// and new chats do not trigger macOS folder permission prompts.
 #[tauri::command]
-fn default_workspace_dir(app: AppHandle, create: bool) -> Result<String, String> {
-    let documents = app
-        .path()
-        .document_dir()
-        .unwrap_or_else(|_| backend::home_dir().join("Documents"));
-    let dir = documents.join("LynShen");
+fn default_workspace_dir(_app: AppHandle, create: bool) -> Result<String, String> {
+    let dir = backend::home_dir().join(".aogiri").join("workspaces");
     if create {
         std::fs::create_dir_all(&dir).map_err(|error| format!("{}: {error}", dir.display()))?;
     }
     Ok(dir.display().to_string())
 }
 
+/// Legacy default workspace (`~/Documents/LynShen`), resolved without creating
+/// or reading it so pre-existing chats can still open their folders.
+fn legacy_workspace_dir(app: &AppHandle) -> PathBuf {
+    app.path()
+        .document_dir()
+        .unwrap_or_else(|_| backend::home_dir().join("Documents"))
+        .join("LynShen")
+}
+
 /// A conversation's own folder under the default workspace dir
-/// (`~/Documents/LynShen/<name>`), made when its first message is sent; a
-/// taken name gets ` 2`, ` 3`, …. Only that dir: `root` names it, not any path.
+/// (`~/.aogiri/workspaces/<name>`, or legacy `~/Documents/LynShen/<name>`),
+/// made when its first message is sent; a taken name gets ` 2`, ` 3`, ….
+/// Only those dirs: `root` names it, not any path.
 #[tauri::command]
 fn create_chat_dir(app: AppHandle, root: String, name: String) -> Result<String, String> {
-    let workspace = PathBuf::from(default_workspace_dir(app, true)?);
+    let current = PathBuf::from(default_workspace_dir(app.clone(), true)?);
+    let legacy = legacy_workspace_dir(&app);
     let same = |a: &Path, b: &Path| match (a.canonicalize(), b.canonicalize()) {
         (Ok(a), Ok(b)) => a == b,
         _ => false,
     };
-    if !same(Path::new(&root), &workspace) {
+    let workspace = if same(Path::new(&root), &current) {
+        current
+    } else if same(Path::new(&root), &legacy) {
+        legacy
+    } else {
         return Err(format!("{root} is not the default workspace folder"));
-    }
+    };
     let name: String = name
         .chars()
         .map(|c| if "\\/:*?\"<>|".contains(c) || c.is_control() { ' ' } else { c })

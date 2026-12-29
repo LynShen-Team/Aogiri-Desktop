@@ -53,28 +53,30 @@
 </div>
 
 <style>
-	/* A pill track holding pill segments: concentric, as the 2px gap keeps
-	   each segment's ends parallel to the track's (design.md, "Corners"). */
+	/* Aogiri editorial segmented control: crisp neutral track + sliding thumb. */
 	.seg {
 		position: relative;
 		isolation: isolate;
 		display: inline-flex;
 		padding: 2px;
-		gap: 2px;
+		gap: 1px;
 		background: var(--surface2);
-		border: 1px solid var(--hairline);
-		border-radius: var(--r-full);
+		box-shadow: inset 0 0 0 1px var(--hairline);
+		border: none;
+		border-radius: 8px;
 	}
 	.opt {
 		flex: 1;
-		padding: 3px 14px;
+		min-height: 24px;
+		padding: 2px 11px;
 		border: none;
 		background: none;
 		color: var(--dim);
-		font-size: var(--fs-sm);
+		font-size: 12.5px;
+		font-weight: 500;
 		line-height: 18px;
 		font-family: var(--font-sans);
-		border-radius: var(--r-full);
+		border-radius: 6px;
 		cursor: pointer;
 		white-space: nowrap;
 		transition:
@@ -94,42 +96,38 @@
 		color: var(--dim);
 	}
 	.opt:active {
-		transform: scale(0.96);
+		transform: scale(0.97);
 	}
 	.opt.on {
 		background: var(--panel);
 		color: var(--text);
-		box-shadow: 0 0 0 1px var(--border);
+		box-shadow:
+			0 0 0 1px var(--border),
+			var(--shadow-sm);
 	}
-	/* The sliding thumb: --t-base on --ease-soft, transform and width only. */
+	/* The sliding thumb: transform and width only. */
 	.thumb {
 		position: absolute;
 		top: 2px;
 		bottom: 2px;
 		left: 0;
 		z-index: -1;
-		border-radius: var(--r-full);
+		border-radius: 6px;
 		background: var(--panel);
-		box-shadow: 0 0 0 1px var(--border);
+		box-shadow:
+			0 0 0 1px var(--border),
+			var(--shadow-sm);
 		pointer-events: none;
 	}
 	.thumb.moving {
 		transition:
-			transform var(--t-base) var(--ease-soft),
-			width var(--t-base) var(--ease-soft);
+			transform 220ms cubic-bezier(0.22, 1, 0.36, 1),
+			width 220ms cubic-bezier(0.22, 1, 0.36, 1);
 	}
 	.thumbed .opt.on {
 		background: none;
 		box-shadow: none;
 	}
-	/* On a phone the labels can be wider than the control's row (the remote
-	   page's new-session dialog: LynShen | Claude Code | Codex in ~300px).
-	   The control then keeps to its row: each option sizes from its label
-	   and gives way by wrapping between words, never inside one. Without
-	   this, the last option ran past the control and the dialog body grew a
-	   horizontal scrollbar, which showed as a line above the buttons. Wider
-	   windows keep equal-width options (the desktop window is never this
-	   narrow). */
 	@media (max-width: 640px) {
 		.seg {
 			max-width: 100%;
@@ -139,7 +137,9 @@
 		}
 		.thumbed .opt.on {
 			background: var(--panel);
-			box-shadow: 0 0 0 1px var(--border);
+			box-shadow:
+				0 0 0 1px var(--border),
+				var(--shadow-sm);
 		}
 		.opt {
 			flex: 1 1 auto;

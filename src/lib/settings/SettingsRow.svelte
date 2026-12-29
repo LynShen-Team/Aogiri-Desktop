@@ -46,8 +46,8 @@
 		align-items: center;
 		justify-content: space-between;
 		gap: 24px;
-		min-height: 48px;
-		padding: 10px 0;
+		min-height: 54px;
+		padding: 13px 0;
 		scroll-margin: 24px;
 	}
 	.row.stacked {
@@ -58,15 +58,20 @@
 		padding: 14px 0;
 	}
 	.txt {
-		flex: 1;
+		flex: 1 1 0;
 		min-width: 0;
 		display: flex;
 		flex-direction: column;
 		gap: 2px;
 	}
+	.row.stacked .txt {
+		flex: none;
+		min-width: 0;
+	}
 	.title {
-		font-size: var(--fs-sm);
-		line-height: 18px;
+		font-size: 13.5px;
+		font-weight: 500;
+		line-height: 19px;
 		color: var(--text);
 	}
 	.tag {
@@ -80,29 +85,28 @@
 		vertical-align: 1px;
 		color: var(--dim);
 	}
-	/* One line at most (design.md, Full-panel page); the whole line is the
-	   tooltip when it does not fit. */
 	.desc {
 		max-width: 56ch;
-		overflow: hidden;
-		font-size: var(--fs-xs);
-		line-height: 16px;
-		color: var(--dim);
-		white-space: nowrap;
-		text-overflow: ellipsis;
+		overflow-wrap: break-word;
+		word-break: break-word;
+		font-size: 12px;
+		line-height: 17px;
+		color: var(--dim2);
+		white-space: normal;
 	}
 	.ctl {
 		flex-shrink: 0;
 		display: flex;
+		flex-wrap: nowrap;
 		align-items: center;
 		justify-content: flex-end;
 		gap: 8px;
 		min-width: 0;
+		white-space: nowrap;
 	}
 	.stacked .ctl {
 		display: block;
 	}
-	/* Search hit: SettingsPage adds .flash for a moment after scrolling here. */
 	.row:global(.flash) {
 		animation: flash 1.6s var(--ease-out);
 	}

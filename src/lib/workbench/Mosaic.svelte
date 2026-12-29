@@ -5,6 +5,16 @@
 	import PlusIcon from 'phosphor-svelte/lib/PlusIcon';
 	import ArrowsOutIcon from 'phosphor-svelte/lib/ArrowsOutIcon';
 	import ArrowsInIcon from 'phosphor-svelte/lib/ArrowsInIcon';
+	import ChatCircleTextIcon from 'phosphor-svelte/lib/ChatCircleTextIcon';
+	import TerminalWindowIcon from 'phosphor-svelte/lib/TerminalWindowIcon';
+	import GlobeIcon from 'phosphor-svelte/lib/GlobeIcon';
+	import FilesIcon from 'phosphor-svelte/lib/FilesIcon';
+	import GitBranchIcon from 'phosphor-svelte/lib/GitBranchIcon';
+	import ListChecksIcon from 'phosphor-svelte/lib/ListChecksIcon';
+	import TargetIcon from 'phosphor-svelte/lib/TargetIcon';
+	import TreeStructureIcon from 'phosphor-svelte/lib/TreeStructureIcon';
+	import UsersThreeIcon from 'phosphor-svelte/lib/UsersThreeIcon';
+	import FileTextIcon from 'phosphor-svelte/lib/FileTextIcon';
 	import { t } from '$lib/i18n';
 	import {
 		activateTab,
@@ -102,6 +112,19 @@
 	let ghostH = $state(0);
 
 	const clamp = (v: number, min: number, max: number) => Math.min(Math.max(v, min), Math.max(min, max));
+
+	function panelKindIcon(panel: string): typeof PlusIcon {
+		if (panel.startsWith('chat:')) return ChatCircleTextIcon;
+		if (panel === 'term' || panel.startsWith('tui:')) return TerminalWindowIcon;
+		if (panel === 'browser') return GlobeIcon;
+		if (panel === 'files') return FilesIcon;
+		if (panel === 'git') return GitBranchIcon;
+		if (panel === 'plan' || panel.startsWith('proposal:')) return ListChecksIcon;
+		if (panel === 'goal') return TargetIcon;
+		if (panel === 'agents' || panel.startsWith('subagent:')) return TreeStructureIcon;
+		if (panel === 'team') return UsersThreeIcon;
+		return FileTextIcon;
+	}
 
 	// Esc: cancel an in-flight drag, close the add menu, or restore a
 	// maximized leaf — in that priority order. A pane that already claimed
@@ -385,6 +408,9 @@
 					>
 						{#if chrome && (chrome.icon || chrome.color)}
 							<TabGlyph icon={chrome.icon} color={chrome.color} active={leaf.active === tab.id} size={12} />
+						{:else}
+							{@const KindIcon = panelKindIcon(tab.panel)}
+							<span class="ltab-ico"><KindIcon size={13} weight={leaf.active === tab.id ? 'duotone' : 'regular'} /></span>
 						{/if}
 						<span class="llabel" style:color={chrome?.color && leaf.active === tab.id ? chrome.color : undefined}>{label(tab)}</span>
 						{#if tabMark}{@render tabMark(tab)}{/if}
@@ -536,30 +562,25 @@
 	.leaf.droptarget {
 		box-shadow: inset 0 0 0 2px color-mix(in oklab, var(--accent) 65%, transparent);
 	}
-	/* The tab bar (design.md, "Window frame"): 32px of the frame tone with
-	   the --divider under it. Tabs are 28px, set 4px into the bar from the
-	   top, 2px apart, their top corners rounded (--r-md); the open one takes
-	   the canvas fill and covers the line, so it joins its content. */
+	/* Refined floating-pill tab bar: 36px frame rail with clean separation. */
 	.lbar {
 		position: relative;
 		display: flex;
-		align-items: stretch;
-		gap: 4px;
-		height: 32px;
-		padding: 0 4px 0 0;
-		/* The line under the bar, painted below the tabs: the open tab's fill
-		   hides it. */
-		box-shadow: inset 0 -1px 0 var(--divider);
-		background: var(--sidebar);
+		align-items: center;
+		gap: 6px;
+		height: 36px;
+		padding: 0 8px 0 6px;
+		border-bottom: 1px solid var(--divider);
+		background: var(--rail);
 		flex-shrink: 0;
 		/* dblclick maximizes — don't let it select panel text instead */
 		user-select: none;
 	}
 	.ltabs {
 		display: flex;
-		align-items: flex-end;
-		gap: 2px;
-		padding-left: 4px;
+		align-items: center;
+		gap: 4px;
+		padding-left: 0;
 		flex: 1;
 		min-width: 0;
 		overflow-x: auto;
@@ -571,12 +592,13 @@
 		display: flex;
 		align-items: center;
 		gap: 6px;
-		height: 28px;
+		height: 26px;
 		max-width: 240px;
-		padding: 0 6px 0 12px;
-		border-radius: var(--r-md) var(--r-md) 0 0;
-		font-size: var(--fs-sm);
-		line-height: 18px;
+		padding: 0 7px 0 9px;
+		border: 1px solid transparent;
+		border-radius: var(--r-md);
+		font-size: var(--fs-xs);
+		line-height: 16px;
 		color: var(--dim);
 		cursor: pointer;
 		user-select: none;
@@ -584,7 +606,15 @@
 		flex-shrink: 0;
 		transition:
 			background var(--t-fast) var(--ease-out),
-			color var(--t-fast) var(--ease-out);
+			border-color var(--t-fast) var(--ease-out),
+			color var(--t-fast) var(--ease-out),
+			box-shadow var(--t-fast) var(--ease-out);
+	}
+	.ltab-ico {
+		display: inline-flex;
+		align-items: center;
+		color: var(--dim2);
+		flex-shrink: 0;
 	}
 	.ltab:hover {
 		color: var(--text);
@@ -594,14 +624,17 @@
 	}
 	.ltab.on {
 		background: var(--bg);
+		border-color: var(--hairline);
+		box-shadow: var(--shadow-sm);
+		color: var(--text);
+		font-weight: 500;
+	}
+	.ltab.on .ltab-ico {
 		color: var(--text);
 	}
 	/* Keyboard focus is drawn inside the tab, not over its neighbours. */
 	.ltab:focus-visible {
 		outline-offset: -2px;
-	}
-	.lactions {
-		align-self: center;
 	}
 	.ltab.lifted {
 		opacity: 0.45;
@@ -625,6 +658,8 @@
 	}
 	.lclose {
 		display: inline-flex;
+		align-items: center;
+		justify-content: center;
 		padding: 3px;
 		border: none;
 		background: none;
@@ -632,7 +667,10 @@
 		border-radius: var(--r-sm);
 		cursor: pointer;
 		opacity: 0;
-		transition: opacity var(--t-fast) var(--ease-out);
+		transition:
+			opacity var(--t-fast) var(--ease-out),
+			background var(--t-fast) var(--ease-out),
+			color var(--t-fast) var(--ease-out);
 	}
 	.ltab:hover .lclose,
 	.ltab.on .lclose {
@@ -646,6 +684,8 @@
 		display: flex;
 		align-items: center;
 		gap: 2px;
+		padding: 1px;
+		border-radius: var(--r-md);
 		flex-shrink: 0;
 	}
 	.lmax-hint {
@@ -660,7 +700,11 @@
 	}
 	.lbtn {
 		display: inline-flex;
-		padding: 4px;
+		align-items: center;
+		justify-content: center;
+		width: 24px;
+		height: 24px;
+		padding: 0;
 		border: none;
 		background: none;
 		color: var(--dim2);

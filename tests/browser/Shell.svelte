@@ -131,10 +131,17 @@
 	// with &cards, `window.__sent` the ops it sent its engine.
 	import { onMount, untrack } from 'svelte';
 	import Mosaic from '../../src/lib/workbench/Mosaic.svelte';
+	import FloatingPanelModal from '../../src/lib/workbench/FloatingPanelModal.svelte';
+	import { getPanelPlace, setPanelPlace } from '../../src/lib/workbench/panelPlacement';
+	import { gatewayCatalogModel } from '../../src/lib/providers/catalog';
+	import { nearestEffort } from '../../src/lib/composer/effort';
+	import AppWindowIcon from 'phosphor-svelte/lib/AppWindowIcon';
+	import ColumnsIcon from 'phosphor-svelte/lib/ColumnsIcon';
+	import RowsIcon from 'phosphor-svelte/lib/RowsIcon';
 	import FilePreview from '../../src/lib/preview/FilePreview.svelte';
 	import { filePreviews } from '../../src/lib/preview/store.svelte';
 	import { previewOf, previewPanel } from '../../src/lib/preview/kinds';
-	import { activateTab, closeTabGroup, leafOfTab, leavesOf, singleLeafLayout, type TileLayout } from '../../src/lib/workbench/tiles';
+	import { activateTab, closeTab, closeTabGroup, leafOfTab, leavesOf, singleLeafLayout, type TileLayout } from '../../src/lib/workbench/tiles';
 	import { chatPanel, chatTab, openElsewhere } from '../../src/lib/workbench/canvas';
 	import ChatPane, { type ProviderOption } from '../../src/lib/ChatPane.svelte';
 	import Sidebar from '../../src/lib/Sidebar.svelte';
@@ -166,6 +173,16 @@
 	import { showWaiting } from '../../src/lib/shell/attention.svelte';
 	import PlanPanel from '../../src/lib/PlanPanel.svelte';
 	import TeamPanel from '../../src/lib/agents/TeamPanel.svelte';
+	import BrowserPanel from '../../src/lib/BrowserPanel.svelte';
+	import PlusIcon from 'phosphor-svelte/lib/PlusIcon';
+	import ListChecksIcon from 'phosphor-svelte/lib/ListChecksIcon';
+	import TargetIcon from 'phosphor-svelte/lib/TargetIcon';
+	import TreeStructureIcon from 'phosphor-svelte/lib/TreeStructureIcon';
+	import UsersThreeIcon from 'phosphor-svelte/lib/UsersThreeIcon';
+	import FilesIcon from 'phosphor-svelte/lib/FilesIcon';
+	import GitBranchIcon from 'phosphor-svelte/lib/GitBranchIcon';
+	import TerminalWindowIcon from 'phosphor-svelte/lib/TerminalWindowIcon';
+	import GlobeIcon from 'phosphor-svelte/lib/GlobeIcon';
 	import { subagentPages } from '../../src/lib/agents/subagentPages.svelte';
 	import { setLocale } from '../../src/lib/i18n';
 	import { fileName, withFiles, withVideo } from '../../src/lib/attachments';
@@ -177,7 +194,7 @@
 	import { matches } from '../../src/lib/shortcuts';
 	import SettingsPage from '../../src/lib/settings/SettingsPage.svelte';
 	import { SIDEBAR_RAIL_WIDTH } from '../../src/lib/shell/sidebarState';
-	import { SAMPLE_PLAIN_IDS } from '../../src/lib/models/catalogSample';
+	import { SAMPLE_CATALOG, SAMPLE_PLAIN_IDS } from '../../src/lib/models/catalogSample';
 	import EditorPane from '../../src/lib/editor/EditorPane.svelte';
 	import { editorStore } from '../../src/lib/editor/editorStore.svelte';
 	import DropLayer from '../../src/lib/shell/DropLayer.svelte';
@@ -186,8 +203,8 @@
 	const mode = new URL(location.href).searchParams;
 	const NAV_W = Number(mode.get('nav')) || 272;
 	let collapsed = $state(mode.has('collapsed'));
-	const home = mode.has('home');
-	const settings = mode.has('settings');
+	let home = $state(mode.has('home'));
+	let settings = $state(mode.has('settings'));
 	// 赛博鸡蛋: its page (&egg), a conversation on its tokens (&eggChat).
 	let eggPage = $state(mode.has('egg'));
 	let eggSection = $state<EggSection>((mode.get('eggSection') as EggSection) || 'draw');
@@ -317,6 +334,21 @@
 	};
 	const withChannels = mode.has('channels');
 	const multiAgent = mode.has('multiAgent');
+	function effortsForPreviewModel(modelId: string): string[] {
+		const lower = modelId.toLowerCase();
+		const sample = SAMPLE_CATALOG.models.find(
+			(m) =>
+				m.id.toLowerCase() === lower ||
+				m.request_model.toLowerCase() === lower ||
+				m.aliases.some((a) => a.toLowerCase() === lower)
+		);
+		if (sample && sample.capabilities.reasoning === false) return [];
+		const lookupId = sample?.auto_target || sample?.id || modelId;
+		const cat = gatewayCatalogModel(lookupId)?.reasoning_efforts;
+		if (cat?.length) return [...cat];
+		if (sample?.capabilities.effort_levels?.length) return [...sample.capabilities.effort_levels];
+		return [];
+	}
 	const byokProviders: ProviderOption[] = [
 		{
 			id: 'openai',
@@ -359,7 +391,7 @@
 			format: 'chat_completions',
 			models: [
 				{ name: 'deepseek-chat', display_name: 'DeepSeek Chat', context_window: 128000, reasoning_efforts: [] },
-				{ name: 'deepseek-reasoner', display_name: 'DeepSeek Reasoner', context_window: 128000, reasoning_efforts: ['low', 'medium', 'high'] }
+				{ name: 'deepseek-reasoner', display_name: 'DeepSeek Reasoner', context_window: 128000, reasoning_efforts: ['high', 'max'] }
 			]
 		},
 		{
@@ -410,9 +442,11 @@
 		if (backend === 'lynshen') {
 			session.gateway = true;
 			const pick = activeModelIds.includes('deepseek-v4.1-flash') ? 'deepseek-v4.1-flash' : (activeModelIds[0] ?? 'deepseek-v4.1-flash');
-			feed({ type: 'model_status', provider: 'monoize', model: pick, model_label: pick, reasoning_effort: 'medium', reasoning_efforts: ['low', 'medium', 'high'], state: 'ready', context_window: 384000 });
+			const pickEfforts = effortsForPreviewModel(pick);
+			const pickEff = nearestEffort('high', pickEfforts);
+			feed({ type: 'model_status', provider: 'monoize', model: pick, model_label: pick, reasoning_effort: pickEff, reasoning_efforts: pickEfforts, state: 'ready', context_window: 384000 });
 			c.silentModelView = 1;
-			feed({ type: 'model_view', active_effort: 'medium', models: activeModelIds.map((model) => ({ model, active: model === pick, context_window: 0, max_output_tokens: 0, reasoning_efforts: ['low', 'medium', 'high'] })) });
+			feed({ type: 'model_view', active_effort: pickEff, models: activeModelIds.map((model) => ({ model, active: model === pick, context_window: 0, max_output_tokens: 0, reasoning_efforts: effortsForPreviewModel(model) })) });
 		} else if (backend === 'claude') {
 			session.gateway = false;
 			feed({ type: 'model_status', provider: 'claude', model: 'claude-opus-4-8', model_label: 'Opus 4.8', reasoning_effort: 'high', reasoning_efforts: ['low', 'medium', 'high'], ultracode_available: true, fast_available: true, state: 'ready', context_window: 200000 });
@@ -450,7 +484,7 @@
 				models: [
 					{ model: 'opencode/claude-sonnet-5', label: 'Claude Sonnet 5', active: true, context_window: 200000, reasoning_efforts: ['low', 'medium', 'high'] },
 					{ model: 'opencode/gpt-5.4', label: 'GPT-5.4', active: false, context_window: 400000, reasoning_efforts: ['low', 'medium', 'high'] },
-					{ model: 'opencode/deepseek-v4.1-flash', label: 'DeepSeek V4.1 Flash', active: false, context_window: 384000, reasoning_efforts: ['low', 'medium', 'high'] }
+					{ model: 'opencode/deepseek-v4.1-flash', label: 'DeepSeek V4.1 Flash', active: false, context_window: 384000, reasoning_efforts: ['low', 'high', 'max'] }
 				]
 			});
 			feed({
@@ -483,14 +517,14 @@
 		} else if (backend === 'acp') {
 			session.gateway = false;
 			feed({ type: 'engine_caps', agent: { id: acpAgent?.id ?? 'dsh', name: acpAgent?.name ?? 'DeepSeek Harness', version: '0.4.0' }, approvals: true, gateway: false, caps: { interrupt: true, approvalModes: true, modelPicker: true, contextUsage: true, slashCommands: true, transcriptReplay: true, fork: false } });
-			feed({ type: 'model_status', provider: 'acp', model: 'deepseek-v4.1-flash', model_label: 'DeepSeek V4.1 Flash', reasoning_effort: 'medium', reasoning_efforts: ['low', 'medium', 'high'], state: 'ready', context_window: 384000 });
+			feed({ type: 'model_status', provider: 'acp', model: 'deepseek-v4.1-flash', model_label: 'DeepSeek V4.1 Flash', reasoning_effort: 'high', reasoning_efforts: ['low', 'high', 'max'], state: 'ready', context_window: 384000 });
 			c.silentModelView = 1;
 			feed({
 				type: 'model_view',
-				active_effort: 'medium',
+				active_effort: 'high',
 				models: [
-					{ model: 'deepseek-v4.1-flash', label: 'DeepSeek V4.1 Flash', active: true, context_window: 384000, reasoning_efforts: ['low', 'medium', 'high'] },
-					{ model: 'deepseek-reasoner', label: 'DeepSeek Reasoner', active: false, context_window: 128000, reasoning_efforts: ['low', 'medium', 'high'] },
+					{ model: 'deepseek-v4.1-flash', label: 'DeepSeek V4.1 Flash', active: true, context_window: 384000, reasoning_efforts: ['low', 'high', 'max'] },
+					{ model: 'deepseek-reasoner', label: 'DeepSeek Reasoner', active: false, context_window: 128000, reasoning_efforts: ['high', 'max'] },
 					{ model: 'deepseek-chat', label: 'DeepSeek Chat', active: false, context_window: 128000, reasoning_efforts: [] }
 				]
 			});
@@ -581,20 +615,23 @@
 			if (session.backendId !== 'lynshen' || (session.chat.provider && session.chat.provider !== 'monoize' && session.chat.provider !== 'lynshen')) return;
 			const cur = session.chat.model;
 			const nextActive = nextIds.includes(cur) ? cur : (nextIds[0] ?? cur);
-			const eff = session.chat.effort || 'medium';
+			const nextEfforts = effortsForPreviewModel(nextActive);
+			const eff = nearestEffort(session.chat.effort || 'high', nextEfforts);
 			if (nextActive && nextActive !== cur) {
-				feed({ type: 'model_status', provider: 'monoize', model: nextActive, model_label: nextActive, reasoning_effort: eff, reasoning_efforts: ['low', 'medium', 'high'], state: 'ready', context_window: 384000 });
+				feed({ type: 'model_status', provider: 'monoize', model: nextActive, model_label: nextActive, reasoning_effort: eff, reasoning_efforts: nextEfforts, state: 'ready', context_window: 384000 });
 			}
 			session.chat.silentModelView = 1;
-			feed({ type: 'model_view', active_effort: eff, models: nextIds.map((model) => ({ model, active: model === nextActive, context_window: liveById.get(model)?.context_window ?? 0, max_output_tokens: 0, reasoning_efforts: ['low', 'medium', 'high'] })) });
+			feed({ type: 'model_view', active_effort: eff, models: nextIds.map((model) => ({ model, active: model === nextActive, context_window: liveById.get(model)?.context_window ?? 0, max_output_tokens: 0, reasoning_efforts: effortsForPreviewModel(model) })) });
 		} catch (e) {
 			console.warn('preview model sync failed', e);
 		}
 	}
 	if (gatewayModels) {
-		feed({ type: 'model_status', provider: 'monoize', model: 'deepseek-v4.1-flash', model_label: 'deepseek-v4.1-flash', reasoning_effort: 'medium', reasoning_efforts: ['low', 'medium', 'high'], state: 'ready', context_window: 384000 });
+		const initEfforts = effortsForPreviewModel('deepseek-v4.1-flash');
+		const initEff = nearestEffort('high', initEfforts);
+		feed({ type: 'model_status', provider: 'monoize', model: 'deepseek-v4.1-flash', model_label: 'deepseek-v4.1-flash', reasoning_effort: initEff, reasoning_efforts: initEfforts, state: 'ready', context_window: 384000 });
 		session.chat.silentModelView = 1;
-		feed({ type: 'model_view', active_effort: 'medium', models: SAMPLE_PLAIN_IDS.map((model) => ({ model, active: model === 'deepseek-v4.1-flash', context_window: 0, max_output_tokens: 0, reasoning_efforts: ['low', 'medium', 'high'] })) });
+		feed({ type: 'model_view', active_effort: initEff, models: SAMPLE_PLAIN_IDS.map((model) => ({ model, active: model === 'deepseek-v4.1-flash', context_window: 0, max_output_tokens: 0, reasoning_efforts: effortsForPreviewModel(model) })) });
 	}
 	if (mode.has('preview')) {
 		const reply = (text: string) => {
@@ -1063,11 +1100,12 @@
 					const curProvider = session.chat.provider || 'monoize';
 					if (curProvider === 'monoize' || curProvider === 'lynshen') {
 						if (nextModel && activeModelIds.includes(nextModel)) {
-							const eff = nextEffort || session.chat.effort || 'medium';
+							const nextEfforts = effortsForPreviewModel(nextModel);
+							const eff = nextEffort && nextEfforts.includes(nextEffort) ? nextEffort : nearestEffort(session.chat.effort || 'high', nextEfforts);
 							setTimeout(() => {
-								feed({ type: 'model_status', provider: curProvider, model: nextModel, model_label: nextModel, reasoning_effort: eff, reasoning_efforts: ['low', 'medium', 'high'], state: 'ready', context_window: 384000 });
+								feed({ type: 'model_status', provider: curProvider, model: nextModel, model_label: nextModel, reasoning_effort: eff, reasoning_efforts: nextEfforts, state: 'ready', context_window: 384000 });
 								session.chat.silentModelView = 1;
-								feed({ type: 'model_view', active_effort: eff, models: activeModelIds.map((model) => ({ model, active: model === nextModel, context_window: 0, max_output_tokens: 0, reasoning_efforts: ['low', 'medium', 'high'] })) });
+								feed({ type: 'model_view', active_effort: eff, models: activeModelIds.map((model) => ({ model, active: model === nextModel, context_window: 0, max_output_tokens: 0, reasoning_efforts: effortsForPreviewModel(model) })) });
 							}, 20);
 						}
 					} else {
@@ -1115,6 +1153,129 @@
 			? openElsewhere(singleLeafLayout([chatTab(session.id)]), { id: `tool-${toolPanel}`, panel: toolPanel }, { place: 'side', chatLeaf: null })
 			: singleLeafLayout([chatTab(session.id)])
 	);
+	const PANEL_META: Record<string, { label: string; icon: typeof PlusIcon; group: string }> = {
+		plan: { label: '计划', icon: ListChecksIcon, group: '本次对话' },
+		goal: { label: '目标', icon: TargetIcon, group: '本次对话' },
+		agents: { label: '智能体', icon: TreeStructureIcon, group: '本次对话' },
+		team: { label: '工作组', icon: UsersThreeIcon, group: '本次对话' },
+		files: { label: '文件', icon: FilesIcon, group: '代码' },
+		git: { label: 'Git', icon: GitBranchIcon, group: '代码' },
+		term: { label: '终端', icon: TerminalWindowIcon, group: '工具' },
+		browser: { label: '浏览器', icon: GlobeIcon, group: '工具' }
+	};
+	const PINNED_TOOLS_KEY = 'aogiri-pinned-tools';
+	const DEFAULT_PINNED = ['files', 'term', 'git'];
+	const ALL_PANEL_KEYS = Object.keys(PANEL_META);
+	function loadPreviewPinned(): string[] {
+		try {
+			const raw = localStorage.getItem(PINNED_TOOLS_KEY);
+			if (!raw) return [...DEFAULT_PINNED];
+			const parsed = JSON.parse(raw);
+			if (!Array.isArray(parsed)) return [...DEFAULT_PINNED];
+			return parsed.filter((k): k is string => typeof k === 'string' && k in PANEL_META);
+		} catch {
+			return [...DEFAULT_PINNED];
+		}
+	}
+	let pinnedTools = $state<string[]>(loadPreviewPinned());
+	function togglePreviewPin(key: string) {
+		const next = pinnedTools.includes(key)
+			? pinnedTools.filter((k) => k !== key)
+			: ALL_PANEL_KEYS.filter((k) => k === key || pinnedTools.includes(k));
+		pinnedTools = next;
+		try {
+			localStorage.setItem(PINNED_TOOLS_KEY, JSON.stringify(next));
+		} catch {
+			/* ignore */
+		}
+	}
+	let modalPanel = $state<{ id: string; panel: string } | null>(null);
+	const openPanels = $derived(
+		new Set([
+			...leavesOf(tiles.root).flatMap((l) => l.tabs.map((tab) => tab.panel)),
+			...(modalPanel ? [modalPanel.panel] : [])
+		])
+	);
+	const previewAddOptions = $derived([
+		{ key: 'chat', label: '新建会话', icon: PlusIcon, primary: true },
+		...Object.entries(PANEL_META).map(([key, meta]) => ({
+			key,
+			label: meta.label,
+			icon: meta.icon,
+			group: meta.group,
+			pinned: pinnedTools.includes(key),
+			active: openPanels.has(key)
+		}))
+	]);
+	const previewQuickTools = $derived(
+		ALL_PANEL_KEYS.filter((key) => pinnedTools.includes(key) || openPanels.has(key)).map((key) => ({
+			key,
+			label: PANEL_META[key].label,
+			icon: PANEL_META[key].icon,
+			active: openPanels.has(key)
+		}))
+	);
+	function isPreviewBottomTab(tabId: string): boolean {
+		const walk = (node: TileLayout['root']): boolean => {
+			if (!node || node.kind === 'leaf') return false;
+			if (node.dir === 'col' && leavesOf(node.b).some((l) => l.tabs.some((tab) => tab.id === tabId))) return true;
+			return walk(node.a) || walk(node.b);
+		};
+		return walk(tiles.root);
+	}
+	function movePreviewDock(tab: { id: string; panel: string }, target: 'side' | 'bottom') {
+		setPanelPlace(tab.panel, target);
+		const without = closeTab(tiles, tab.id);
+		tiles = openElsewhere(without, tab, {
+			place: target,
+			chatLeaf: leafOfTab(without.root, chatPanel(session.id))?.id ?? null
+		});
+	}
+	function popoutPreviewPanel(tab: { id: string; panel: string }) {
+		setPanelPlace(tab.panel, 'modal');
+		tiles = closeTab(tiles, tab.id);
+		modalPanel = tab;
+	}
+	function dockPreviewModal(target: 'side' | 'bottom') {
+		if (!modalPanel) return;
+		const tab = modalPanel;
+		setPanelPlace(tab.panel, target);
+		modalPanel = null;
+		tiles = openElsewhere(tiles, tab, {
+			place: target,
+			chatLeaf: leafOfTab(tiles.root, chatPanel(session.id))?.id ?? null
+		});
+	}
+	function togglePreviewTool(key: string) {
+		if (modalPanel?.panel === key) {
+			modalPanel = null;
+			return;
+		}
+		const existing = leavesOf(tiles.root).flatMap((l) => l.tabs).find((tab) => tab.panel === key);
+		if (!existing) {
+			const tab = { id: `p-${key}-${Date.now()}`, panel: key };
+			const target = getPanelPlace(key);
+			if (target === 'modal') {
+				modalPanel = tab;
+				return;
+			}
+			tiles = openElsewhere(tiles, tab, { place: target, chatLeaf: leafOfTab(tiles.root, chatPanel(session.id))?.id ?? null });
+			return;
+		}
+		const leaf = leafOfTab(tiles.root, existing.id);
+		if (leaf && leaf.active === existing.id && !leaf.tabs.some((tab) => tab.panel === chatPanel(session.id))) {
+			tiles = closeTab(tiles, existing.id);
+		} else {
+			tiles = activateTab(tiles, existing.id);
+		}
+	}
+	function addPreviewPanel(_leafId: string | null, key: string) {
+		if (key === 'chat') {
+			opened.push('new-chat');
+			return;
+		}
+		togglePreviewTool(key);
+	}
 	$effect(() => {
 		const request = filePreviews.request;
 		if (!request) return;
@@ -1186,33 +1347,43 @@
 {/if}
 <div class="app">
 	<TitleBar
-		leftWidth={settings || !collapsed ? NAV_W : SIDEBAR_RAIL_WIDTH}
+		leftWidth={!collapsed ? NAV_W : SIDEBAR_RAIL_WIDTH}
 		sidebarOpen={!collapsed}
 		onToggleSidebar={() => (collapsed = !collapsed)}
-		heading={!settings && !home && !eggPage}
-		title={eggPage ? '赛博鸡蛋' : settings ? '设置' : home ? '主页' : session.chat.title || '对话宽度跟随窗口'}
-		subtitle={eggPage ? { draw: '抽卡', album: '卡册', market: '交易市场', usage: '调用' }[eggSection] : settings || home ? '' : 'lynshen-desktop'}
-		addOptions={settings || eggPage ? [] : [{ key: 'term', label: '终端' }]}
-		onAdd={() => {}}
+		heading={!home && !eggPage}
+		title={eggPage ? '赛博鸡蛋' : home ? '主页' : session.chat.title || '对话宽度跟随窗口'}
+		subtitle={eggPage ? { draw: '抽卡', album: '卡册', market: '交易市场', usage: '调用' }[eggSection] : home ? '' : 'lynshen-desktop'}
+		quickTools={eggPage ? [] : multiAgent ? previewQuickTools : []}
+		onToggleTool={togglePreviewTool}
+		onTogglePin={multiAgent ? togglePreviewPin : undefined}
+		addOptions={eggPage ? [] : multiAgent ? previewAddOptions : [{ key: 'term', label: '终端' }]}
+		onAdd={(key) => (multiAgent ? addPreviewPanel(null, key) : undefined)}
 	>
 		{#snippet actions()}
-			{#if !settings && !home && !eggPage}<ProjectMenu path={first.path} name={first.name} onOpenGit={() => opened.push('git')} />{/if}
+			{#if !home && !eggPage}<ProjectMenu path={first.path} name={first.name} onOpenGit={() => (multiAgent ? togglePreviewTool('git') : opened.push('git'))} />{/if}
 		{/snippet}
 	</TitleBar>
 	<div class="body">
-		<div class="panel" class:covered={settings || eggPage}>
+		<div class="panel" class:covered={eggPage}>
 			<Sidebar
 				projects={store.userProjects}
 				activeId={home ? '' : session.id}
 				width={NAV_W}
 				{collapsed}
 				onToggleCollapsed={() => (collapsed = !collapsed)}
-				onHome={() => {}}
+				onHome={() => {
+					eggPage = false;
+					home = true;
+				}}
 				homeOpen={home}
 				onEgg={egg.live ? () => (eggPage = true) : undefined}
 				eggOpen={eggPage}
 				eggMeta={egg.canDraw ? '可抽' : ''}
-				onSelect={(id) => withSubagents && opened.push(`select:${id}`)}
+				onSelect={(id) => {
+					home = false;
+					eggPage = false;
+					if (withSubagents) opened.push(`select:${id}`);
+				}}
 				onNewProject={() => {}}
 				onNewSession={() => {}}
 				onNewChat={() => {}}
@@ -1234,16 +1405,50 @@
 				{subagentStay}
 				onProjectMenu={() => {}}
 				onHistory={() => {}}
-				footer={{ loggedIn: true, onManageAccount: () => {}, onPurchase: () => ((window as unknown as { __purchaseOpened?: number }).__purchaseOpened = ((window as unknown as { __purchaseOpened?: number }).__purchaseOpened ?? 0) + 1), onSettings: () => {}, onUpdate: () => {}, onLoggedOut: () => {} }}
+				footer={{
+					loggedIn: true,
+					onManageAccount: () => {
+						section = 'account';
+						settings = true;
+					},
+					onPurchase: () => {
+						(window as unknown as { __purchaseOpened?: number }).__purchaseOpened = ((window as unknown as { __purchaseOpened?: number }).__purchaseOpened ?? 0) + 1;
+						if (multiAgent) {
+							section = 'purchase';
+							settings = true;
+						}
+					},
+					onSettings: () => {
+						section = 'general';
+						settings = true;
+					},
+					onUpdate: () => {
+						section = 'updates';
+						settings = true;
+					},
+					onLoggedOut: () => {}
+				}}
 			/>
 			<div class="canvas" data-testid="canvas">
 				{#if home}
-					<HomePage projects={store.userProjects} onStart={(text, _model, project) => opened.push(`start:${project?.name ?? ''}:${text}`)} onOpenSession={() => {}} onOpenProject={() => {}} onAddProject={() => {}} onOpenAgent={() => {}} />
-				{:else if mode.has('preview') || toolPanel}
+					<HomePage
+						projects={store.userProjects}
+						modelPicker={gatewayModels}
+						onStart={(text, _model, project) => {
+							opened.push(`start:${project?.name ?? ''}:${text}`);
+							home = false;
+						}}
+						onOpenSession={() => (home = false)}
+						onOpenProject={() => {}}
+						onAddProject={() => {}}
+					/>
+				{:else if mode.has('preview') || toolPanel || multiAgent}
 					<Mosaic
 						hideSoloBar
 						layout={tiles}
 						onchange={(next) => (tiles = next)}
+						addOptions={multiAgent ? previewAddOptions : []}
+						onAdd={addPreviewPanel}
 						tabMenu={(tab) => {
 							const leaf = leafOfTab(tiles.root, tab.id);
 							if (!leaf) return [];
@@ -1253,8 +1458,31 @@
 							];
 						}}
 						label={(tab) =>
-							previewOf(tab.panel) ? fileName(previewOf(tab.panel)!) : tab.panel === 'plan' ? '任务计划' : tab.panel === 'team' ? '工作组' : session.chat.title || '对话'}
+							previewOf(tab.panel)
+								? fileName(previewOf(tab.panel)!)
+								: (PANEL_META[tab.panel]?.label ?? (session.chat.title || '对话'))}
 					>
+						{#snippet actions(tab)}
+							{#if tab.panel !== chatPanel(session.id)}
+								{@const inBottom = isPreviewBottomTab(tab.id)}
+								<button
+									class="tile-action"
+									title={inBottom ? '切到右侧' : '切到下方'}
+									aria-label={inBottom ? '切到右侧' : '切到下方'}
+									onclick={() => movePreviewDock(tab, inBottom ? 'side' : 'bottom')}
+								>
+									{#if inBottom}<ColumnsIcon size={13} />{:else}<RowsIcon size={13} />{/if}
+								</button>
+								<button
+									class="tile-action"
+									title="弹窗显示"
+									aria-label="弹窗显示"
+									onclick={() => popoutPreviewPanel(tab)}
+								>
+									<AppWindowIcon size={13} />
+								</button>
+							{/if}
+						{/snippet}
 						{#snippet panel(tab)}
 							{#if previewOf(tab.panel)}
 								<FilePreview path={previewOf(tab.panel)!} root={first.path} />
@@ -1262,6 +1490,49 @@
 								<PlanPanel plan={session.chat.plan} />
 							{:else if tab.panel === 'team'}
 								<TeamPanel chat={session.chat} onOp={(op) => sent.push(op)} onOpenAgent={(id) => opened.push(`agent:${id}`)} />
+							{:else if tab.panel === 'browser'}
+								<BrowserPanel />
+							{:else if tab.panel === 'term'}
+								<div class="stub-pane term-stub">
+									<div class="stub-head">zsh — lynshen-desktop</div>
+									<div class="stub-term">
+										<div><span class="stub-ok">~/code/lynshen-desktop</span> <span class="stub-dim">(feat/ux-overhaul)</span></div>
+										<div>$ pnpm check</div>
+										<div class="stub-ok">svelte-check found 0 errors and 0 warnings</div>
+										<div>$ pnpm test</div>
+										<div class="stub-ok">Test Files 187 passed (187) · Tests 1976 passed</div>
+										<div>$ <span class="stub-cursor"></span></div>
+									</div>
+								</div>
+							{:else if tab.panel === 'files'}
+								<div class="stub-pane">
+									<div class="stub-head">文件 · lynshen-desktop</div>
+									<ul class="stub-list">
+										<li>src/lib/settings/SettingsPage.svelte</li>
+										<li>src/lib/shell/TitleBar.svelte</li>
+										<li>src/lib/workbench/Mosaic.svelte</li>
+										<li>src/lib/BrowserPanel.svelte</li>
+										<li>src/lib/composer/EffortGlyph.svelte</li>
+										<li>src/lib/composer/EffortMenu.svelte</li>
+										<li>src/lib/composer/EffortSlider.svelte</li>
+									</ul>
+								</div>
+							{:else if tab.panel === 'git'}
+								<div class="stub-pane">
+									<div class="stub-head">Git · feat/ux-overhaul</div>
+									<ul class="stub-list">
+										<li><span class="stub-warn">M</span> src/lib/settings/SettingsPage.svelte</li>
+										<li><span class="stub-warn">M</span> src/lib/shell/TitleBar.svelte</li>
+										<li><span class="stub-warn">M</span> src/lib/workbench/Mosaic.svelte</li>
+										<li><span class="stub-warn">M</span> src/lib/BrowserPanel.svelte</li>
+										<li><span class="stub-ok">A</span> src/lib/composer/EffortGlyph.svelte</li>
+									</ul>
+								</div>
+							{:else if tab.panel === 'goal' || tab.panel === 'agents'}
+								<div class="stub-pane">
+									<div class="stub-head">{PANEL_META[tab.panel]?.label ?? tab.panel}</div>
+									<div class="stub-dim">实时预览面板（{tab.panel}）</div>
+								</div>
 							{:else}
 								{@render chat()}
 							{/if}
@@ -1278,6 +1549,62 @@
 				{/if}
 			</div>
 			<ConnectRequestDialog />
+			{#if modalPanel}
+				{@const mp = modalPanel}
+				<FloatingPanelModal
+					title={PANEL_META[mp.panel]?.label ?? mp.panel}
+					icon={PANEL_META[mp.panel]?.icon}
+					onDock={dockPreviewModal}
+					onClose={() => (modalPanel = null)}
+				>
+					{#if mp.panel === 'plan'}
+						<PlanPanel plan={session.chat.plan} />
+					{:else if mp.panel === 'team'}
+						<TeamPanel chat={session.chat} onOp={(op) => sent.push(op)} onOpenAgent={(id) => opened.push(`agent:${id}`)} />
+					{:else if mp.panel === 'browser'}
+						<BrowserPanel />
+					{:else if mp.panel === 'term'}
+						<div class="stub-pane term-stub">
+							<div class="stub-head">zsh — lynshen-desktop</div>
+							<div class="stub-term">
+								<div><span class="stub-ok">~/code/lynshen-desktop</span> <span class="stub-dim">(feat/ux-overhaul)</span></div>
+								<div>$ pnpm check</div>
+								<div class="stub-ok">svelte-check found 0 errors and 0 warnings</div>
+								<div>$ pnpm test</div>
+								<div class="stub-ok">Test Files 188 passed (188)</div>
+								<div>$ <span class="stub-cursor"></span></div>
+							</div>
+						</div>
+					{:else if mp.panel === 'files'}
+						<div class="stub-pane">
+							<div class="stub-head">文件 · lynshen-desktop</div>
+							<ul class="stub-list">
+								<li>src/lib/HomePage.svelte</li>
+								<li>src/lib/greetings.ts</li>
+								<li>src/lib/shell/TitleBar.svelte</li>
+								<li>src/lib/workbench/FloatingPanelModal.svelte</li>
+								<li>src/lib/workbench/canvas.ts</li>
+							</ul>
+						</div>
+					{:else if mp.panel === 'git'}
+						<div class="stub-pane">
+							<div class="stub-head">Git · feat/ux-overhaul</div>
+							<ul class="stub-list">
+								<li><span class="stub-warn">M</span> src/lib/HomePage.svelte</li>
+								<li><span class="stub-warn">M</span> src/lib/Sidebar.svelte</li>
+								<li><span class="stub-warn">M</span> src/lib/shell/TitleBar.svelte</li>
+								<li><span class="stub-ok">A</span> src/lib/greetings.ts</li>
+								<li><span class="stub-ok">A</span> src/lib/workbench/FloatingPanelModal.svelte</li>
+							</ul>
+						</div>
+					{:else}
+						<div class="stub-pane">
+							<div class="stub-head">{PANEL_META[mp.panel]?.label ?? mp.panel}</div>
+							<div class="stub-dim">弹窗预览面板（{mp.panel}）</div>
+						</div>
+					{/if}
+				</FloatingPanelModal>
+			{/if}
 			{#if eggPage}
 				<CyberEggPage bind:section={eggSection} navWidth={NAV_W} onClose={() => (eggPage = false)} onChat={() => ((eggPage = false), opened.push('egg-chat'))} onTopUp={() => opened.push('egg-topup')} />
 			{/if}
@@ -1288,7 +1615,7 @@
 					chat={session.chat}
 					bind:section
 					navWidth={NAV_W}
-					onClose={() => {}}
+					onClose={() => (settings = false)}
 					onImported={(list) => opened.push(...list.map((s) => `listed:${s.engine}:${s.id}`))}
 					onOpenSession={(s) => opened.push(`import:${s.engine}:${s.id}:${s.cwd}`)}
 				/>
@@ -1370,5 +1697,74 @@
 		width: 46%;
 		display: flex;
 		border-left: 1px solid var(--divider);
+	}
+	.stub-pane {
+		height: 100%;
+		padding: 14px 16px;
+		background: var(--bg);
+		color: var(--text);
+		font-size: var(--fs-xs);
+		overflow: auto;
+	}
+	.stub-head {
+		margin-bottom: 10px;
+		padding-bottom: 8px;
+		border-bottom: 1px solid var(--hairline);
+		font-weight: 600;
+		color: var(--dim);
+		font-family: var(--font-mono);
+	}
+	.stub-term {
+		display: flex;
+		flex-direction: column;
+		gap: 5px;
+		font-family: var(--font-mono);
+		line-height: 1.5;
+	}
+	.stub-ok {
+		color: var(--ok);
+	}
+	.stub-warn {
+		color: var(--warn);
+		font-weight: 600;
+		margin-right: 6px;
+	}
+	.stub-dim {
+		color: var(--dim2);
+	}
+	.stub-cursor {
+		display: inline-block;
+		width: 7px;
+		height: 13px;
+		vertical-align: -2px;
+		background: var(--text);
+		opacity: 0.7;
+	}
+	.stub-list {
+		margin: 0;
+		padding: 0;
+		list-style: none;
+		display: flex;
+		flex-direction: column;
+		gap: 6px;
+		font-family: var(--font-mono);
+		color: var(--dim);
+	}
+	.tile-action {
+		display: inline-flex;
+		align-items: center;
+		justify-content: center;
+		width: 22px;
+		height: 22px;
+		padding: 0;
+		border: none;
+		border-radius: var(--r-xs);
+		background: none;
+		color: var(--dim);
+		cursor: pointer;
+	}
+	.tile-action:hover {
+		background: var(--surface2);
+		color: var(--text);
 	}
 </style>

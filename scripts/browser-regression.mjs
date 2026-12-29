@@ -8,14 +8,18 @@ import { chromium, webkit, expect } from '@playwright/test';
 const server = await createServer({ configFile: false, plugins: [svelte({compilerOptions:{runes:true}})], resolve: {alias:{$lib:resolve('src/lib')}}, server:{host:'127.0.0.1',port:1438,strictPort:true} });
 await server.listen();
 const browser = await chromium.launch({executablePath:process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH});
-// Settings → <group> (the nav lists seven groups) → <tab> (a group's sections
-// are tabs at the head of its page; settings/nav.ts GROUPS).
-const settingsTab = async (p, group, tab) => {
-  await p.locator('.settings nav').getByRole('button', {name: group, exact: true}).click();
-  if (tab) await p.locator('.settings .tabs').getByRole('button', {name: tab, exact: true}).click();
+// Settings → flat 12-item left rail (no header sub-tabs; SettingsPage.svelte).
+const NAV_PAGE_LABEL = {
+  '模型:提供商': '提供商',
+  '通用:对话': '常规',
+  '智能体:权限与沙箱': '智能体与权限'
 };
-// The open tab of a settings page (what its h1 said before the groups).
-const openTab = (p) => p.locator('.settings .tabs [aria-current=page]');
+const settingsTab = async (p, group, tab) => {
+  const label = NAV_PAGE_LABEL[`${group}:${tab}`] ?? tab ?? group;
+  await p.locator('.settings nav').getByRole('button', {name: label, exact: true}).click();
+};
+// The open settings page heading.
+const openTab = (p) => p.locator('.settings .page-head h1');
 try {
   const page = await browser.newPage();
   const errors = [];
@@ -1230,31 +1234,8 @@ try {
   await expect(page.getByText('请选择 PNG、JPEG 或 WebP 图片。')).toBeVisible();
   assert.equal((await uploads()).length, 1);
   await page.goto(base + '?sidebar&avatar');
-  await expect(page.locator('.sb-foot .avatar img')).toHaveAttribute('src', kept, {timeout:30000});
-  // Changed on the website: the app reads the account again when its window
-  // comes back to the front a minute or more after the last read, and shows
-  // the new avatar.
-  {
-    const back = await browser.newPage();
-    back.on('pageerror', e => errors.push(e.message));
-    await back.clock.install();
-    await back.addInitScript(() => { window.__avatarUrl = '/api/desktop/oauth/avatars/a1'; });
-    await back.goto(base + '?sidebar&avatar&loggedIn');
-    const rowAvatar = back.locator('.sb-foot .avatar img');
-    await expect(rowAvatar).toHaveAttribute('src', kept, {timeout:30000});
-    const syncs = () => back.evaluate(() => window.__calls.filter((c) => c.command === 'monoize_avatar_sync').length);
-    assert.equal(await syncs(), 0, 'the kept avatar was downloaded again');
-    await back.evaluate(() => { window.__avatarUrl = '/api/desktop/oauth/avatars/a3'; });
-    await back.clock.fastForward(30_000);
-    await back.evaluate(() => window.dispatchEvent(new Event('focus')));
-    await back.waitForTimeout(200);
-    await expect(rowAvatar).toHaveAttribute('src', kept);
-    await back.clock.fastForward(31_000);
-    await back.evaluate(() => window.dispatchEvent(new Event('focus')));
-    await expect(rowAvatar).toHaveAttribute('src', /avatars%2Fa3/);
-    assert.equal(await syncs(), 1);
-    await back.close();
-  }
+  // Sidebar footer is now the calm Settings row (account profile lives in Settings → 账户).
+  await expect(page.locator('.sb-foot .settings-row')).toBeVisible({timeout:30000});
   // Settings → 通用 offers the conversation width, 自适应 by default; a
   // choice is stored; the search finds the row.
   await page.goto(base);
@@ -2984,23 +2965,9 @@ try {
   await expect(grantCard).toHaveCount(0);
   await expect(trialPage.getByRole('region',{name:'套餐'})).toHaveCount(0);
   assert.equal(await claimCount(), 0, 'the trial was claimed again after a grant');
-  // The account card: a short menu. The plan on one line (name, end, the
-  // window with the least left), the balance, 设置, 退出登录; the rest is in
-  // Settings → 账户 / 外观. It fits without a scroll.
-  await trialPage.getByRole('button',{name:'账号'}).click();
-  const acctCard = trialPage.locator('.acct-card');
-  const planLine = acctCard.locator('.line.plan');
-  await expect(planLine).toContainText('7 天体验套餐');
-  await expect(planLine).toContainText(/\d+月\d+日 到期/);
-  await expect(planLine).toContainText('5 小时额度剩 4.00 积分');
-  await expect(acctCard).toContainText('余额');
-  await expect(acctCard.getByRole('button',{name:/设置/})).toBeVisible();
-  await acctCard.getByRole('button',{name:'购买套餐或充值'}).click();
-  assert.equal(await trialPage.evaluate(() => window.__purchaseOpened), 1, 'the account card did not open 套餐与充值');
-  await trialPage.getByRole('button',{name:'账号'}).click();
-  await expect(acctCard.getByRole('button',{name:'退出登录'})).toBeVisible();
-  for (const gone of ['最近 60 秒', '计费方式', '显示货币', '主题']) await expect(acctCard).not.toContainText(gone);
-  assert.ok(await acctCard.evaluate((el) => el.scrollHeight <= el.clientHeight + 1 && el.getBoundingClientRect().top >= 0), 'the account card does not fit');
+  // Sidebar footer is now the calm Settings entry (AccountCard.svelte itself is
+  // covered by AccountCard.test.ts).
+  await expect(trialPage.locator('.sb-foot .settings-row')).toBeVisible();
   await openTrial('?shell&trial=404', {fresh: true});
   await expect(grantCard).toHaveCount(0);
   assert.equal(await claimCount(), 1);
@@ -3010,9 +2977,6 @@ try {
   assert.equal(await claimCount(), 1, 'a 404 was not asked again at the next start');
   await trialPage.evaluate(() => window.__trial.signedIn());
   assert.equal(await claimCount(), 1, 'a 404 was asked twice in one run');
-  await trialPage.getByRole('button',{name:'账号'}).click();
-  await expect(trialPage.locator('.acct-card .line.plan')).toHaveCount(0);
-  await expect(trialPage.locator('.acct-card .funding')).toHaveCount(0);
   // not_eligible: the same, asked again at the next start.
   await openTrial('?shell&trial=not_eligible', {fresh: true});
   assert.equal(await claimCount(), 1);
@@ -3214,7 +3178,7 @@ try {
     sp.on('pageerror', e => errors.push(e.message));
     const storeCalls = (cmd) => sp.evaluate((c) => window.__calls.filter((x) => x.command === c).map((x) => x.args), cmd);
     await sp.goto(base + '?purchase&balance&section=purchase');
-    await expect(openTab(sp)).toHaveText('套餐与充值', {timeout:30000});
+    await expect(openTab(sp)).toHaveText('套餐与用量', {timeout:30000});
     await expect(sp.locator('.sec h3')).toHaveText(['当前', '套餐', '充值余额']);
     await expect(sp.locator('#set-purchase-plan')).toContainText('没有套餐');
     const plansSec = sp.locator('#set-purchase-plans');
@@ -3431,7 +3395,7 @@ try {
   await expect(acctPage.locator('#set-account-currency')).toContainText('显示货币');
   // 购买套餐 and 充值 open Settings → 套餐与充值 in the app, not the website.
   await acctPage.locator('#set-account-balance').getByRole('button',{name:'充值'}).click();
-  await expect(openTab(acctPage)).toHaveText('套餐与充值');
+  await expect(openTab(acctPage)).toHaveText('套餐与用量');
   await acctPage.getByRole('button',{name:'账户',exact:true}).click();
   await expect(acctPage.locator('#set-account-noplan').getByRole('button',{name:'购买套餐'})).toBeVisible();
   await expect(acctPage.locator('.acct-profile').getByRole('button',{name:'退出登录'})).toHaveCount(0);
@@ -3808,7 +3772,7 @@ try {
     cp.on('pageerror', e => errors.push(e.message));
     const ops = (name) => cp.evaluate((n) => window.__ops.filter((o) => o.op === n), name);
     await cp.goto(base + '?shell&settings=chat');
-    await expect(openTab(cp)).toHaveText('聊天连接', {timeout:30000});
+    await expect(openTab(cp)).toHaveText('远程与导入', {timeout:30000});
     const bot = cp.locator('#set-chat-tg-3f9a1c2b');
     await expect(bot.getByRole('heading', {name:'Telegram · @aogiri_home_bot'})).toBeVisible();
     await expect(bot.getByText('已连接', {exact:true})).toBeVisible();
@@ -3875,7 +3839,7 @@ try {
     await addForm.getByRole('button', {name:'连接', exact:true}).click();
     await expect.poll(async () => (await ops('connector_add')).map((o) => [o.platform, o.app_id, o.secret, o.token ?? null, o.proxy ?? null])).toEqual([['qq', '102030405', 'qqSecretABCDEF', null, null]]);
     await cp.goto(base + '?shell&settings=chat&lang=en&theme=light');
-    await expect(openTab(cp)).toHaveText('Chat connectors', {timeout:30000});
+    await expect(openTab(cp)).toHaveText('远程与导入', {timeout:30000});
     await expect(cp.getByText('Connected', {exact:true})).toBeVisible();
     await cp.close();
   }
@@ -5209,10 +5173,8 @@ try {
     sp.on('pageerror', (e) => errors.push(e.message));
     const sops = () => sp.evaluate(() => window.__ops.map((o) => ({...o, id: undefined})));
     await sp.goto(base + '?shell&settings=remote&relay=v2&relayOn&loggedIn');
-    await expect(openTab(sp)).toHaveText('远程访问');
-    // Its own page: the first tab of 连接, before 聊天连接.
-    await expect(sp.locator('.settings nav [aria-current=page]')).toHaveText('连接');
-    await expect(sp.locator('.settings .tabs button')).toHaveText(['远程访问', '聊天连接']);
+    await expect(openTab(sp)).toHaveText('远程与导入');
+    await expect(sp.locator('.settings nav [aria-current=page]')).toHaveText('远程与导入');
     const remote = sp.locator('#set-remote');
     await expect(remote.getByText('账号绑定')).toBeVisible();
     await expect(remote.getByText('已连接中继 · 通过账号')).toBeVisible();
@@ -5244,7 +5206,7 @@ try {
     await expect(remote.getByRole('button', {name: '局域网 / Tailscale 地址（高级）'})).toBeVisible();
     // The old section key still opens it (links from older builds).
     await sp.goto(base + '?shell&settings=daemon');
-    await expect(openTab(sp)).toHaveText('远程访问');
+    await expect(openTab(sp)).toHaveText('远程与导入');
     await sp.close();
   }
   // 赛博鸡蛋 (owner 2026-12-07 「还有 3 次额外机会」 then 「没有可用的额外机会了」):

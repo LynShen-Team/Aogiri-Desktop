@@ -43,6 +43,62 @@ export function effortLabel(effort: string): string {
 	return effort ? effort[0].toUpperCase() + effort.slice(1) : effort;
 }
 
+/** Visual tier (0..4) for kinetic effort indicators and composer styling. */
+export type EffortLevel = 0 | 1 | 2 | 3 | 4;
+
+export function effortTierLevel(effort: string, efforts: string[] = []): EffortLevel {
+	switch (effort) {
+		case 'none':
+			return 0;
+		case 'minimal':
+		case 'low':
+			return 1;
+		case 'high':
+			return 3;
+		case 'xhigh':
+		case 'max':
+		case 'ultra':
+			return 4;
+		case 'medium':
+		case 'default':
+		case 'auto':
+		case '':
+			return 2;
+		default: {
+			const idx = efforts.indexOf(effort);
+			if (efforts.length > 1 && idx === efforts.length - 1) return 4;
+			if (idx >= 0 && efforts.length > 0) {
+				const r = idx / Math.max(1, efforts.length - 1);
+				return r <= 0.25 ? 1 : r <= 0.6 ? 2 : 3;
+			}
+			return 2;
+		}
+	}
+}
+
+/** Short one-line description for the currently selected effort tier. */
+export function effortDesc(effort: string): string {
+	switch (effort) {
+		case 'none':
+			return t('chat.effortDesc.none');
+		case 'minimal':
+		case 'low':
+			return t('chat.effortDesc.low');
+		case 'high':
+			return t('chat.effortDesc.high');
+		case 'xhigh':
+		case 'max':
+		case 'ultra':
+			return t('chat.effortDesc.max');
+		case 'auto':
+			return t('chat.effortDesc.auto');
+		case 'default':
+			return t('chat.effortDesc.default');
+		default:
+			return t('chat.effortDesc.medium');
+	}
+}
+
 /** Nearest stop index for a pointer at `x` over a track spanning
  *  [left, left + width] with `count` evenly spaced stops (ends included). */
 export function stopAt(x: number, left: number, width: number, count: number): number {

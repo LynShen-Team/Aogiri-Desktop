@@ -4,7 +4,8 @@
 // (prefs.openElsewhere); a ⌘/Ctrl-click opens it the other way. The tab's
 // panel names the session and the agent (`subagent:<session>:<agent>`).
 
-export type SubagentPlace = 'side' | 'tab';
+export type PanelPlace = 'side' | 'bottom' | 'modal' | 'tab';
+export type SubagentPlace = PanelPlace;
 /** Where a click opens one: a place, where settings say, or the other one (⌘/Ctrl). */
 export type OpenHow = SubagentPlace | 'default' | 'other';
 

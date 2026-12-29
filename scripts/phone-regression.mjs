@@ -481,8 +481,7 @@ try {
 			// its check code; a paired phone's scopes are switched there.
 			const desk = await browser.newPage({ viewport: { width: 1280, height: 860 } });
 			desk.on('pageerror', (e) => errors.push(e.message));
-			await desk.goto(`${base}?shell&settings=chat&pending`);
-			await desk.getByRole('button', { name: '远程访问', exact: true }).click();
+			await desk.goto(`${base}?shell&settings=remote&pending`);
 			const ask = desk.getByRole('alertdialog', { name: 'Pixel 想连接这台电脑' });
 			await expect(ask).toBeVisible({ timeout: 30000 });
 			await expect(ask.locator('.check')).toHaveText('482 913');

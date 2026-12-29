@@ -12,7 +12,7 @@
 	import BrowserSignIn from '$lib/BrowserSignIn.svelte';
 	import ProviderSignIn from '$lib/ProviderSignIn.svelte';
 	import { refreshMonoizeCatalog } from '$lib/providers/monoize';
-	import ArrowLeftIcon from 'phosphor-svelte/lib/ArrowLeftIcon';
+	import XIcon from 'phosphor-svelte/lib/XIcon';
 	import MagnifyingGlassIcon from 'phosphor-svelte/lib/MagnifyingGlassIcon';
 	import GearSixIcon from 'phosphor-svelte/lib/GearSixIcon';
 	import KeyboardIcon from 'phosphor-svelte/lib/KeyboardIcon';
@@ -145,13 +145,15 @@
 	import { applyOverride, isCustomized, overrideFromEdit, readOverrides, setOverride, writeOverrides, type ProviderOverrides } from '$lib/providers/overrides';
 	import { modelLookup } from '$lib/providers/discovery';
 	import Modal from '$lib/ui/Modal.svelte';
-	import { GROUPS, groupOf, resolveSection, searchRows, type GroupKey, type SearchRow, type SectionKey } from './nav';
+	import VisualThemeCards from './VisualThemeCards.svelte';
+	import VisualWidthCards from './VisualWidthCards.svelte';
+	import { GROUPS, groupOf, resolveSection, searchRows, type SearchRow, type SectionKey } from './nav';
 
 	let {
 		sessionId,
 		chat,
 		section = $bindable('general'),
-		navWidth,
+		navWidth: _navWidth,
 		onClose,
 		onAuthChange,
 		onAccountLogout,
@@ -168,8 +170,8 @@
 		chat?: ChatState;
 		/** Open section (a SectionKey; legacy keys such as 'overview' map via resolveSection). */
 		section?: string;
-		/** Width of the nav column — the session list's width, so the page lines up with it. */
-		navWidth: number;
+		/** Width of the nav column (kept optional for callers; modal uses a fixed 224px rail). */
+		navWidth?: number;
 		onClose: () => void;
 		onAuthChange?: () => void;
 		onAccountLogout?: () => void;
@@ -216,27 +218,141 @@
 		chat: ChatsCircleIcon,
 		updates: InfoIcon
 	};
-	const GROUP_ICONS: Record<GroupKey, typeof GearSixIcon> = {
-		general: GearSixIcon,
-		account: UserCircleIcon,
-		models: BrainIcon,
-		agents: RobotIcon,
-		extensions: PuzzlePieceIcon,
-		connect: DeviceMobileIcon,
-		about: InfoIcon
-	};
-	const current = $derived(resolveSection(section));
-	const group = $derived(groupOf(current));
-	/** A section's name as its tab: where the group's name says it already, a shorter one. */
-	const tabLabel = (key: SectionKey) => (key === 'general' || key === 'account' || key === 'acp' ? t(`settings.tab.${key}`) : t(`settings.section.${key}`));
-	/** A group opens on its first section (also from inside it: back to its start). */
-	function openGroup(g: (typeof GROUPS)[number]) {
-		section = g.sections[0];
+	type PageKey =
+		| 'general'
+		| 'appearance'
+		| 'voice'
+		| 'styles'
+		| 'models'
+		| 'providers'
+		| 'agents'
+		| 'usage'
+		| 'skills'
+		| 'plugins'
+		| 'remote'
+		| 'about'
+		| 'account';
+	interface PageDef {
+		key: PageKey;
+		label: string;
+		desc: string;
+		icon: typeof GearSixIcon;
+		defaultSection: SectionKey;
 	}
-	// Another tab starts at the top of the page.
+	interface NavGroup {
+		key: string;
+		label: string;
+		items: PageDef[];
+	}
+	const NAV_GROUPS = $derived<NavGroup[]>([
+		{
+			key: 'prefs',
+			label: '偏好设置',
+			items: [
+				{ key: 'general', label: '常规', desc: '配置界面语言、对话排版、快捷键与应用默认行为', icon: GearSixIcon, defaultSection: 'general' },
+				{ key: 'appearance', label: '外观', desc: '切换明暗主题、一键配色方案与界面字体', icon: PaletteIcon, defaultSection: 'appearance' },
+				{ key: 'voice', label: '语音与网络', desc: '配置语音识别服务、网络代理与请求超时', icon: MicrophoneIcon, defaultSection: 'voice' },
+				{ key: 'styles', label: '回复风格', desc: '管理预设和自定义助手回复语气与格式', icon: ChatCenteredTextIcon, defaultSection: 'styles' }
+			]
+		},
+		{
+			key: 'ai',
+			label: '模型与智能体',
+			items: [
+				{ key: 'models', label: '模型与推理', desc: '设置默认对话模型、思考强度与辅助模型', icon: BrainIcon, defaultSection: 'models' },
+				{ key: 'providers', label: '提供商', desc: '管理 API 密钥、内置服务与自定义模型端点', icon: PlugsIcon, defaultSection: 'providers' },
+				{ key: 'agents', label: '智能体与权限', desc: '配置运行引擎、ACP、沙箱权限与工作组', icon: RobotIcon, defaultSection: 'agents' },
+				{ key: 'usage', label: '套餐与用量', desc: '查看实时用量统计、额度余额与套餐订阅', icon: ChartBarIcon, defaultSection: 'usage' }
+			]
+		},
+		{
+			key: 'ext',
+			label: '扩展与系统',
+			items: [
+				{ key: 'skills', label: '技能', desc: '浏览、安装并管理对话技能', icon: MagicWandIcon, defaultSection: 'skills' },
+				{ key: 'plugins', label: '插件与 MCP', desc: '管理扩展插件、MCP 服务器与设备工具', icon: PuzzlePieceIcon, defaultSection: 'plugins' },
+				{ key: 'remote', label: '远程与导入', desc: '配置移动远程控制、聊天连接器与历史导入', icon: DeviceMobileIcon, defaultSection: 'remote' },
+				{ key: 'about', label: '关于', desc: '查看版本更新、应用信息与开源许可', icon: InfoIcon, defaultSection: 'updates' }
+			]
+		}
+	]);
+	const ACCOUNT_PAGE: PageDef = {
+		key: 'account',
+		label: '账户',
+		desc: '管理 LynShen 账号信息、授权设备与邀请奖励',
+		icon: UserCircleIcon,
+		defaultSection: 'account'
+	};
+	const ALL_PAGES = $derived<PageDef[]>([...NAV_GROUPS.flatMap((g) => g.items), ACCOUNT_PAGE]);
+
+	function pageKeyOf(sec: SectionKey): PageKey {
+		switch (sec) {
+			case 'general':
+			case 'conversation':
+			case 'shortcuts':
+				return 'general';
+			case 'appearance':
+				return 'appearance';
+			case 'voice':
+			case 'network':
+				return 'voice';
+			case 'styles':
+				return 'styles';
+			case 'models':
+				return 'models';
+			case 'providers':
+				return 'providers';
+			case 'agents':
+			case 'acp':
+			case 'sandbox':
+			case 'team':
+			case 'apptools':
+				return 'agents';
+			case 'usage':
+			case 'purchase':
+				return 'usage';
+			case 'skills':
+			case 'market':
+				return 'skills';
+			case 'plugins':
+			case 'mcp':
+				return 'plugins';
+			case 'remote':
+			case 'chat':
+			case 'import':
+				return 'remote';
+			case 'updates':
+				return 'about';
+			case 'account':
+			case 'devices':
+			case 'invite':
+				return 'account';
+		}
+	}
+
+	const current = $derived(resolveSection(section));
+	const activePageKey = $derived(pageKeyOf(current));
+	const activePage = $derived(ALL_PAGES.find((p) => p.key === activePageKey) ?? ALL_PAGES[0]);
+	/** A section's name in search results. */
+	const tabLabel = (key: SectionKey) => (key === 'general' || key === 'account' || key === 'acp' ? t(`settings.tab.${key}`) : t(`settings.section.${key}`));
+
+	// Controlled SettingsMore state so search/deep-links auto-expand folded rows.
+	let shortcutsMoreOpen = $state(false);
+	let chatAdvMoreOpen = $state(false);
+	let helpMoreOpen = $state(false);
+	let termFrostMoreOpen = $state(false);
+	let secondaryModelsMoreOpen = $state(false);
+	let depsMoreOpen = $state(false);
+	let licensesMoreOpen = $state(false);
+
+	$effect(() => {
+		if (current === 'shortcuts') shortcutsMoreOpen = true;
+	});
+
+	// Switching page starts at the top of the pane.
 	let mainEl = $state<HTMLDivElement>();
 	$effect(() => {
-		void current;
+		void activePageKey;
 		if (mainEl) mainEl.scrollTop = 0;
 	});
 
@@ -276,10 +392,16 @@
 
 	async function goTo(r: SearchRow) {
 		section = r.section;
+		if (r.section === 'shortcuts') shortcutsMoreOpen = true;
+		if (['foot-context', 'foot-cost', 'thinking-summaries', 'cache-miss', 'html-open', 'dev-server-open'].includes(r.id)) chatAdvMoreOpen = true;
+		if (['feedback', 'feedback-tickets', 'support-community', 'support-legal', 'telemetry'].includes(r.id)) helpMoreOpen = true;
+		if (['vibrancy', 'terminal-font', 'terminal-font-size'].includes(r.id)) termFrostMoreOpen = true;
+		if (['compact-model', 'compaction-threshold', 'title-model', 'image-model'].includes(r.id)) secondaryModelsMoreOpen = true;
+		if (r.id === 'dependencies') depsMoreOpen = true;
+		if (r.id === 'licenses') licensesMoreOpen = true;
 		await tick();
 		const el = document.getElementById(`set-${r.id}`);
 		if (!el) return;
-		// A row folded under 更多设置 opens its fold first.
 		const fold = el.closest('[data-settings-more]');
 		if (fold) {
 			fold.dispatchEvent(new Event('settings-more-open'));
@@ -287,7 +409,7 @@
 		}
 		el.scrollIntoView({ block: 'center', behavior: 'smooth' });
 		el.classList.remove('flash');
-		void el.offsetWidth; // restart the animation on a repeat hit
+		void el.offsetWidth;
 		el.classList.add('flash');
 		setTimeout(() => el.classList.remove('flash'), 1700);
 	}
@@ -320,11 +442,11 @@
 		}
 	}
 
-	// Escape leaves settings, unless something on top of it (a dialog or a
-	// menu) takes the key first.
+	// Escape leaves settings, unless a menu or a nested dialog sits on top of it.
 	function onWindowKey(e: KeyboardEvent) {
 		if (e.key !== 'Escape' || e.defaultPrevented) return;
-		if (document.querySelector('[aria-modal="true"], [role="menu"]')) return;
+		if (document.querySelector('[role="menu"]')) return;
+		if (document.querySelectorAll('[aria-modal="true"]').length > 1) return;
 		e.preventDefault();
 		onClose();
 	}
@@ -1004,24 +1126,55 @@
 	{#if loginError}<div class="notice"><Notice onDismiss={() => (loginError = '')}>{loginError}</Notice></div>{/if}
 {/snippet}
 
-<div class="settings" out:paneOut|global>
-	<nav class="nav" style:width="{navWidth}px" aria-label={t('settings.title')}>
-		<div class="nav-head">
-			<button class="back" title={t('settings.page.back')} aria-label={t('settings.page.back')} onclick={onClose}>
-				<ArrowLeftIcon size={16} />
-			</button>
-			<h2>{t('settings.title')}</h2>
-		</div>
+{#snippet formFooter()}
+	{#if editing === '__edit__' && editTarget?.builtin}
+		<span class="foot-start"><Button variant="ghost" size="sm" onclick={() => providerForm?.resetDefaults?.()}>{t('settings.builtin.reset')}</Button></span>
+	{/if}
+	<Button
+		variant="ghost"
+		size="sm"
+		onclick={() => {
+			if (editing === '__edit__') {
+				editing = null;
+				editTarget = null;
+			} else editing = '__catalog__';
+		}}>{editing === '__edit__' ? t('common.cancel') : t('settings.page.back')}</Button
+	>
+	<Button variant="primary" size="sm" onclick={() => providerForm?.submit()}
+		>{editing === '__edit__'
+			? t('settings.custom.save')
+			: selectedCatalog
+				? t('settings.catalog.addProvider')
+				: t('settings.custom.create')}</Button
+	>
+{/snippet}
+
+<!-- svelte-ignore a11y_no_static_element_interactions -->
+<div
+	class="settings-backdrop"
+	out:paneOut|global
+	onmousedown={(e) => {
+		if (e.target === e.currentTarget) onClose();
+	}}
+>
+<div class="settings" role="dialog" aria-modal="true" aria-label={t('settings.title')}>
+	<nav class="nav" aria-label={t('settings.title')}>
 		<label class="search">
-			<MagnifyingGlassIcon size={14} />
+			<MagnifyingGlassIcon size={13} />
 			<input bind:value={query} placeholder={t('settings.page.search')} spellcheck="false" onkeydown={onSearchKey} />
+			{#if query}
+				<button type="button" class="search-clear" aria-label={t('shell.closeSearch')} onclick={() => (query = '')}>
+					<XIcon size={11} />
+				</button>
+			{/if}
 		</label>
-		<div class="nav-list">
+
+		<div class="nav-list" class:searching={!!query.trim()}>
 			{#if query.trim()}
 				{#each hits as r (r.id)}
 					{@const Icon = ICONS[r.section]}
 					{@const g = groupOf(r.section)}
-					<button class="item hit" class:on={current === r.section} onclick={() => goTo(r)}>
+					<button class="item hit" data-ico={r.section} class:on={current === r.section} onclick={() => goTo(r)}>
 						<Icon size={16} />
 						<span class="hit-txt">
 							<span class="label">{t(r.titleKey)}</span>
@@ -1032,40 +1185,45 @@
 					<p class="none">{t('settings.page.noResults')}</p>
 				{/each}
 			{:else}
-				{#each GROUPS as g (g.key)}
-					{@const Icon = GROUP_ICONS[g.key]}
-					{@const on = group.key === g.key}
-					<button class="item" class:on aria-current={on ? 'page' : undefined} onclick={() => openGroup(g)}>
-						<Icon size={16} weight={on ? 'fill' : 'regular'} />
-						<span class="label">{t(`settings.group.${g.key}`)}</span>
-					</button>
+				{#each NAV_GROUPS as grp, gi (grp.key)}
+					<div class="nav-glabel" class:first={gi === 0}>{grp.label}</div>
+					{#each grp.items as item (item.key)}
+						{@const Icon = item.icon}
+						{@const on = activePageKey === item.key}
+						<button type="button" class="item" data-ico={item.key} class:on aria-current={on ? 'page' : undefined} onclick={() => (section = item.defaultSection)}>
+							<Icon size={17} weight={on ? 'fill' : 'regular'} />
+							<span class="label">{item.label}</span>
+						</button>
+					{/each}
 				{/each}
 			{/if}
 		</div>
+
+		<button type="button" class="acct-foot" class:on={activePageKey === 'account'} onclick={() => (section = 'account')}>
+			<span class="acct-av" aria-hidden="true">{(monoizeUser?.username || monoizeUser?.email || 'A').slice(0, 1).toUpperCase()}</span>
+			<span class="acct-meta">
+				<span class="acct-name">{monoizeUser?.username || monoizeUser?.email || 'Aogiri'}</span>
+				<span class="acct-sub">{monoizeUser ? '已登录' : '点击登录'}</span>
+			</span>
+		</button>
 	</nav>
 
-	<!-- Sections cross-fade: the leaving one fades out in the same grid cell
-	     while the next rises in. -->
+	<!-- Antigravity-inspired spacious right pane with floating close button (zero header sub-tabs). -->
 	<div class="stage">
-	{#key group.key}
-		<div class="main" out:paneOut bind:this={mainEl}>
-			<div class="col">
-				<h1>{t(`settings.group.${group.key}`)}</h1>
-				{#if group.sections.length > 1}
-					<!-- The group's sections: plain buttons (not a second nav), the
-					     open one in the text colour over a 2px rule. -->
-					<div class="tabs" role="group" aria-label={t(`settings.group.${group.key}`)}>
-						{#each group.sections as key (key)}
-							{@const on = current === key || (key === 'skills' && current === 'market')}
-							<button class="tab" class:on aria-current={on ? 'page' : undefined} onclick={() => (section = key)}>{tabLabel(key)}</button>
-						{/each}
-					</div>
-				{/if}
-
-				{#key current}
+		<button type="button" class="close-btn" title={t('common.close')} aria-label={t('common.close')} onclick={onClose}>
+			<XIcon size={15} weight="bold" />
+		</button>
+		<div class="main-grid">
+		{#key activePageKey}
+			<div class="main" bind:this={mainEl}>
+				<div class="col">
+				<div class="page-head">
+					<h1>{activePage.label}</h1>
+					<p class="page-desc">{activePage.desc}</p>
+				</div>
 				<div class="tabpane">
-				{#if current === 'general'}
-					<SettingsSection>
+				{#if activePageKey === 'general'}
+					<SettingsSection title="界面与启动">
 						<SettingsRow id="language" title={t('settings.language')}>
 							<Segmented value={getLocale()} options={LOCALES.map((l) => ({ value: l, label: LOCALE_LABELS[l] }))} onChange={(v) => setLocale(v as (typeof LOCALES)[number])} />
 						</SettingsRow>
@@ -1081,7 +1239,7 @@
 						</SettingsRow>
 						<SettingsRow id="open-elsewhere" title={t('settings.behavior.openElsewhere')} description={t('settings.behavior.openElsewhereHint')}>
 							<Segmented
-								value={prefs.openElsewhere}
+								value={prefs.openElsewhere === 'tab' ? 'tab' : 'side'}
 								options={[
 									{ value: 'side', label: t('settings.behavior.placeSide') },
 									{ value: 'tab', label: t('settings.behavior.placeTab') }
@@ -1091,118 +1249,10 @@
 						</SettingsRow>
 						{#if inApp}<AutostartRows />{/if}
 					</SettingsSection>
-					<SettingsSection title={t('settings.page.help')}>
-						{@const helpWeb = String(cfg.lynshen_web_url || DEFAULT_WEB_URL).replace(/\/+$/, '')}
-						<SettingsRow id="feedback" title={t('settings.help.feedback')}>
-							<Button size="sm" disabled={!onFeedback} onclick={() => onFeedback?.()}>{t('settings.help.feedbackOpen')}</Button>
-						</SettingsRow>
-						{#if inApp}
-							<FeedbackTickets web={helpWeb} refreshKey={feedbackVersion} />
-						{/if}
-						<SupportLinksRows web={helpWeb} communityId="support-community" legalId="support-legal" />
-						<SettingsRow id="telemetry" title={t('settings.help.telemetry')} description={t('settings.help.telemetryHint')}>
-							<Switch checked={prefs.telemetry} label={t('settings.help.telemetry')} onChange={(on) => prefs.setTelemetry(on)} />
-						</SettingsRow>
-					</SettingsSection>
-					<SettingsMore>
-						<SettingsSection title={t('settings.page.opening')}>
-							<SettingsRow id="html-open" title={t('settings.behavior.htmlOpen')}>
-								<Segmented
-									value={prefs.htmlOpenInBrowser ? 'browser' : 'editor'}
-									options={[
-										{ value: 'browser', label: t('settings.behavior.htmlOpenBrowser') },
-										{ value: 'editor', label: t('settings.behavior.htmlOpenEditor') }
-									]}
-									onChange={(v) => prefs.setHtmlOpenInBrowser(v === 'browser')}
-								/>
-							</SettingsRow>
-							<SettingsRow id="dev-server-open" title={t('settings.behavior.devServerAutoOpen')} description={t('settings.behavior.devServerAutoOpenHint')}>
-								<Switch checked={prefs.devServerAutoOpen} label={t('settings.behavior.devServerAutoOpen')} onChange={(on) => prefs.setFlag('devServerAutoOpen', on)} />
-							</SettingsRow>
-						</SettingsSection>
-					</SettingsMore>
-				{:else if current === 'appearance'}
-					<SettingsSection>
-						<SettingsRow id="theme" title={t('settings.theme')}>
-							<Segmented
-								value={themeState.pref}
-								options={[
-									{ value: 'system', label: t('settings.themeSystem') },
-									{ value: 'light', label: t('settings.themeLight') },
-									{ value: 'dark', label: t('settings.themeDark') }
-								]}
-								onChange={(v) => setTheme(v as ThemePref)}
-							/>
-						</SettingsRow>
-						<SchemeSection />
-						<SettingsRow id="background" title={t('settings.behavior.background')}>
-							{#if prefs.backgroundImage}
-								<span class="bg-thumb" style:background-image="url('{bgThumb}')" aria-hidden="true"></span>
-								<Button size="sm" disabled={bgBusy} onclick={pickBackground}>{t('settings.behavior.backgroundChange')}</Button>
-								<Button size="sm" variant="ghost" onclick={removeBackground}>{t('settings.behavior.backgroundRemove')}</Button>
-							{:else}
-								<Button size="sm" disabled={bgBusy} onclick={pickBackground}><ImageIcon size={14} /> {t('settings.behavior.backgroundPick')}</Button>
-							{/if}
-						</SettingsRow>
-						{#if prefs.backgroundImage}
-							<SettingsRow id="background-strength" title={t('settings.behavior.backgroundVisibility')}>
-								<Segmented value={prefs.backgroundStrength} options={strengthOpts} onChange={(v) => prefs.setBackgroundStrength(v as (typeof BACKGROUND_STRENGTHS)[number])} />
-							</SettingsRow>
-						{/if}
-						<SettingsRow id="glass" title={t('settings.behavior.glass')} description={t('settings.behavior.glassHint')}>
-							<div class="glass-ctl">
-								<input
-									type="range"
-									min="0"
-									max="100"
-									step="5"
-									value={prefs.glass}
-									aria-label={t('settings.behavior.glass')}
-									style:--fill="{prefs.glass}%"
-									oninput={(e) => prefs.setGlass(Number(e.currentTarget.value))}
-								/>
-								<span class="glass-val">{prefs.glass}</span>
-							</div>
-						</SettingsRow>
-					</SettingsSection>
-					<SettingsSection title={t('settings.page.fonts')}>
-						{#each FONT_ROWS as [slot, id, key] (slot)}
-							<SettingsRow {id} title={t(`settings.behavior.${key}`)} description={t(`settings.behavior.${key}Hint`)}>
-								<Select
-									value={prefs[key]}
-									options={offeredFonts(slot, prefs[key]).map((c) => ({ value: c.id, label: fontLabel(slot, c) }))}
-									onChange={(v) => prefs.setFont(slot, v)}
-								/>
-							</SettingsRow>
-						{/each}
-					</SettingsSection>
-					<SettingsMore>
-						<SettingsSection>
-							{#if vibrancySupported()}
-								<SettingsRow id="vibrancy" title={t('settings.behavior.vibrancy')} description={t(frostLive ? 'settings.behavior.vibrancyHint' : 'settings.behavior.vibrancyHintRestart')}>
-									<Switch checked={prefs.sidebarVibrancy} label={t('settings.behavior.vibrancy')} onChange={(on) => prefs.setSidebarVibrancy(on)} />
-								</SettingsRow>
-							{/if}
-							<SettingsRow id="terminal-font" title={t('settings.behavior.terminalFont')}>
-								<div class="w-md"><TextField mono placeholder="MesloLGS NF" bind:value={() => prefs.terminalFont, (v) => prefs.setTerminalFont(String(v ?? ''))} /></div>
-							</SettingsRow>
-							<SettingsRow id="terminal-font-size" title={t('settings.behavior.terminalFontSize')}>
-								<Select
-									value={String(prefs.terminalFontSize)}
-									options={[10, 11, 12, 12.5, 13, 14, 15, 16, 18, 20].map((n) => ({ value: String(n) }))}
-									onChange={(v) => prefs.setTerminalFontSize(Number(v))}
-								/>
-							</SettingsRow>
-						</SettingsSection>
-					</SettingsMore>
-				{:else if current === 'conversation'}
-					<SettingsSection>
-						<SettingsRow id="chat-width" title={t('settings.behavior.chatWidth')} description={t('settings.behavior.chatWidthHint')}>
-							<Segmented
-								value={prefs.chatWidth}
-								options={CHAT_WIDTH_MODES.map((mode) => ({ value: mode, label: t(`settings.behavior.chatWidthMode.${mode}`) }))}
-								onChange={(v) => isChatWidthMode(v) && prefs.setChatWidth(v)}
-							/>
+
+					<SettingsSection title="对话排版">
+						<SettingsRow id="chat-width" title={t('settings.behavior.chatWidth')} description={t('settings.behavior.chatWidthHint')} stacked>
+							<VisualWidthCards value={prefs.chatWidth} onChange={(v) => isChatWidthMode(v) && prefs.setChatWidth(v)} />
 						</SettingsRow>
 						<SettingsRow id="fold-turns" title={t('settings.behavior.foldTurns')} description={t('settings.behavior.foldTurnsHint')}>
 							<Switch checked={prefs.foldTurns} label={t('settings.behavior.foldTurns')} onChange={(on) => prefs.setFlag('foldTurns', on)} />
@@ -1233,87 +1283,409 @@
 							</div>
 						</SettingsRow>
 					</SettingsSection>
-					<SettingsMore>
-						<SettingsSection title={t('settings.page.composerFoot')}>
+
+					<SettingsMore label="快捷键自定义" bind:open={shortcutsMoreOpen}>
+						<SettingsSection>
+							<ShortcutsSection />
+						</SettingsSection>
+					</SettingsMore>
+
+					<SettingsMore label="底栏显示与高级行为" bind:open={chatAdvMoreOpen}>
+						<SettingsSection>
 							<SettingsRow id="foot-context" title={t('settings.behavior.footContext')} description={t('settings.behavior.footContextHint')}>
 								<Switch checked={prefs.footContext} label={t('settings.behavior.footContext')} onChange={(on) => prefs.setFlag('footContext', on)} />
 							</SettingsRow>
 							<SettingsRow id="foot-cost" title={t('settings.behavior.footCost')} description={t('settings.behavior.footCostHint')}>
 								<Switch checked={prefs.footCost} label={t('settings.behavior.footCost')} onChange={(on) => prefs.setFlag('footCost', on)} />
 							</SettingsRow>
-						</SettingsSection>
-						<SettingsSection title={t('settings.page.replies')}>
 							<SettingsRow id="thinking-summaries" title={t('settings.behavior.thinkingSummaries')} description={t('settings.behavior.thinkingSummariesHint')}>
 								<Switch checked={prefs.thinkingSummaries} label={t('settings.behavior.thinkingSummaries')} onChange={(on) => prefs.setFlag('thinkingSummaries', on)} />
 							</SettingsRow>
 							<SettingsRow id="cache-miss" title={t('settings.behavior.cacheMissAlert')} description={t('settings.behavior.cacheMissAlertHint')}>
 								<Switch checked={prefs.cacheMissAlert} label={t('settings.behavior.cacheMissAlert')} onChange={(on) => prefs.setCacheMissAlert(on)} />
 							</SettingsRow>
+							<SettingsRow id="html-open" title={t('settings.behavior.htmlOpen')}>
+								<Segmented
+									value={prefs.htmlOpenInBrowser ? 'browser' : 'editor'}
+									options={[
+										{ value: 'browser', label: t('settings.behavior.htmlOpenBrowser') },
+										{ value: 'editor', label: t('settings.behavior.htmlOpenEditor') }
+									]}
+									onChange={(v) => prefs.setHtmlOpenInBrowser(v === 'browser')}
+								/>
+							</SettingsRow>
+							<SettingsRow id="dev-server-open" title={t('settings.behavior.devServerAutoOpen')} description={t('settings.behavior.devServerAutoOpenHint')}>
+								<Switch checked={prefs.devServerAutoOpen} label={t('settings.behavior.devServerAutoOpen')} onChange={(on) => prefs.setFlag('devServerAutoOpen', on)} />
+							</SettingsRow>
 						</SettingsSection>
 					</SettingsMore>
-				{:else if current === 'shortcuts'}
-					<ShortcutsSection />
-				{:else if current === 'account'}
-					{@render loginNotice()}
-					<!-- 账户区：登录/余额/模型广场全部走 Monoize 网关（LynShen Console），
-					     旧 LynShen 账号 OAuth 已废弃。 -->
-					{#if monoizeUser}
-						<AccountPage
-							user={monoizeUser}
-							balance={monoizeTotal}
-							logoutError={monoizeLogoutError}
-							onRelogin={() => (editing = '__monoize__')}
-							onLogout={doMonoizeLogout}
-							onSquare={openMonoizeSquare}
-							onApiKey={() => openProviderCard('monoize')}
-							onUsage={() => (section = 'usage')}
-							onPurchase={() => (section = 'purchase')}
-						/>
-					{:else if account.state === 'loading'}
-						<!-- Being read: neither the account nor 未登录 yet. -->
-						<div class="acct-wait" role="status" aria-live="polite">
-							<CircleNotchIcon size={16} class="spin" />
-							<span>{t('settings.account.loading')}</span>
-						</div>
-					{:else if account.state === 'error'}
+
+					<SettingsMore label={`${t('settings.page.help')} 与隐私`} bind:open={helpMoreOpen}>
+						{@const helpWeb = String(cfg.lynshen_web_url || DEFAULT_WEB_URL).replace(/\/+$/, '')}
 						<SettingsSection>
-							<SettingsRow id="account-login" title={t('settings.page.lynshenAccount')} description={t('settings.account.readFailed', { msg: account.error })}>
-								<Button size="sm" onclick={() => void account.read()}>{t('common.retry')}</Button>
-							</SettingsRow>
-						</SettingsSection>
-					{:else}
-						<SettingsSection>
-							<SettingsRow id="account-login" title={t('settings.page.lynshenAccount')} description={t('settings.account.notLoggedIn')}>
-								<Button variant="primary" size="sm" onclick={() => { editing = '__monoize__'; }}><SignInIcon size={14} /> {t('settings.monoize.loginRegister')}</Button>
-							</SettingsRow>
-						</SettingsSection>
-					{/if}
-				{:else if current === 'purchase'}
-					<div id="set-purchase"><PurchaseSection onSignIn={() => { section = 'account'; editing = '__monoize__'; }} /></div>
-				{:else if current === 'invite'}
-					<div id="set-invite"><InviteSection onSignIn={() => { section = 'account'; editing = '__monoize__'; }} /></div>
-				{:else if current === 'devices'}
-					<div id="set-devices"><DevicesSection onSignIn={() => { section = 'account'; editing = '__monoize__'; }} onTopUp={() => (section = 'purchase')} /></div>
-				{:else if current === 'usage'}
-					<OverviewPanel />
-				{:else if current === 'voice'}
-					<SettingsSection title={t('settings.voice.groupLabel')}>
-						<SettingsRow id="voice-provider" title={t('settings.voice.provider')}>
-							<div class="w-md"><Select value={asr.provider} options={asrOptions} onChange={selectAsr} /></div>
-						</SettingsRow>
-						<SettingsRow id="voice-key" title={t('settings.page.voiceKey')}>
-							{#snippet detail()}
-								{#if keyed.includes(selectedAsr.authKey)}<span class="keyok"><CheckCircleIcon size={13} /> {t('settings.account.keyed')}</span>{/if}
-							{/snippet}
-							<div class="w-md"><TextField bind:value={asrKey} type="password" placeholder={t('settings.voice.keyPlaceholder', { provider: selectedAsr.name })} /></div>
-							<Button variant="primary" size="sm" disabled={!asrKey.trim()} onclick={saveAsrKey}>{t('settings.account.saveKey')}</Button>
-							{#if keyed.includes(selectedAsr.authKey)}
-								<Button variant="ghost" size="sm" onclick={() => logout(selectedAsr.authKey)}>{t('settings.account.clearKey')}</Button>
+							{#if onFeedback}
+								<SettingsRow id="feedback" title={t('settings.help.feedback')}>
+									<Button size="sm" onclick={() => onFeedback?.()}>{t('settings.help.feedbackOpen')}</Button>
+								</SettingsRow>
 							{/if}
-						</SettingsRow>
+							{#if inApp}
+								<FeedbackTickets web={helpWeb} refreshKey={feedbackVersion} />
+							{/if}
+							<SupportLinksRows web={helpWeb} communityId="support-community" legalId="support-legal" />
+							<SettingsRow id="telemetry" title={t('settings.help.telemetry')} description={t('settings.help.telemetryHint')}>
+								<Switch checked={prefs.telemetry} label={t('settings.help.telemetry')} onChange={(on) => prefs.setTelemetry(on)} />
+							</SettingsRow>
+						</SettingsSection>
+					</SettingsMore>
+
+				{:else if activePageKey === 'appearance'}
+					<SettingsSection id="theme" title={t('settings.theme')}>
+						<div class="theme-wrap">
+							<VisualThemeCards value={themeState.pref} onChange={(v) => setTheme(v)} />
+						</div>
 					</SettingsSection>
-					<SettingsMore>
+
+					<SettingsSection title="配色与画布质感">
+						<SchemeSection />
+						{#if inApp}
+							<SettingsRow id="background" title={t('settings.behavior.background')}>
+								{#if prefs.backgroundImage}
+									<span class="bg-thumb" style:background-image="url('{bgThumb}')" aria-hidden="true"></span>
+									<Button size="sm" disabled={bgBusy} onclick={pickBackground}>{t('settings.behavior.backgroundChange')}</Button>
+									<Button size="sm" variant="ghost" onclick={removeBackground}>{t('settings.behavior.backgroundRemove')}</Button>
+								{:else}
+									<Button size="sm" disabled={bgBusy} onclick={pickBackground}><ImageIcon size={14} /> {t('settings.behavior.backgroundPick')}</Button>
+								{/if}
+							</SettingsRow>
+						{/if}
+						{#if inApp && prefs.backgroundImage}
+							<SettingsRow id="background-strength" title={t('settings.behavior.backgroundVisibility')}>
+								<Segmented value={prefs.backgroundStrength} options={strengthOpts} onChange={(v) => prefs.setBackgroundStrength(v as (typeof BACKGROUND_STRENGTHS)[number])} />
+							</SettingsRow>
+							<SettingsRow id="glass" title={t('settings.behavior.glass')} description={t('settings.behavior.glassHint')}>
+								<div class="glass-ctl">
+									<input
+										type="range"
+										min="0"
+										max="100"
+										step="5"
+										value={prefs.glass}
+										aria-label={t('settings.behavior.glass')}
+										style:--fill="{prefs.glass}%"
+										oninput={(e) => prefs.setGlass(Number(e.currentTarget.value))}
+									/>
+									<span class="glass-val">{prefs.glass}</span>
+								</div>
+							</SettingsRow>
+						{/if}
+					</SettingsSection>
+
+					<SettingsSection title={t('settings.page.fonts')}>
+						{#each FONT_ROWS as [slot, id, key] (slot)}
+							<SettingsRow {id} title={t(`settings.behavior.${key}`)} description={t(`settings.behavior.${key}Hint`)}>
+								<Select
+									value={prefs[key]}
+									options={offeredFonts(slot, prefs[key]).map((c) => ({ value: c.id, label: fontLabel(slot, c) }))}
+									onChange={(v) => prefs.setFont(slot, v)}
+								/>
+							</SettingsRow>
+						{/each}
+					</SettingsSection>
+
+					<SettingsMore label="终端字体与窗口磨砂" bind:open={termFrostMoreOpen}>
 						<SettingsSection>
+							{#if vibrancySupported()}
+								<SettingsRow id="vibrancy" title={t('settings.behavior.vibrancy')} description={t(frostLive ? 'settings.behavior.vibrancyHint' : 'settings.behavior.vibrancyHintRestart')}>
+									<Switch checked={prefs.sidebarVibrancy} label={t('settings.behavior.vibrancy')} onChange={(on) => prefs.setSidebarVibrancy(on)} />
+								</SettingsRow>
+							{/if}
+							<SettingsRow id="terminal-font" title={t('settings.behavior.terminalFont')}>
+								<div class="w-md"><TextField mono placeholder="MesloLGS NF" bind:value={() => prefs.terminalFont, (v) => prefs.setTerminalFont(String(v ?? ''))} /></div>
+							</SettingsRow>
+							<SettingsRow id="terminal-font-size" title={t('settings.behavior.terminalFontSize')}>
+								<Select
+									value={String(prefs.terminalFontSize)}
+									options={[10, 11, 12, 12.5, 13, 14, 15, 16, 18, 20].map((n) => ({ value: String(n) }))}
+									onChange={(v) => prefs.setTerminalFontSize(Number(v))}
+								/>
+							</SettingsRow>
+						</SettingsSection>
+					</SettingsMore>
+
+				{:else if activePageKey === 'account'}
+					<div class="subpane">
+						{@render loginNotice()}
+						{#if monoizeUser}
+							<AccountPage
+								user={monoizeUser}
+								balance={monoizeTotal}
+								logoutError={monoizeLogoutError}
+								onRelogin={() => (editing = '__monoize__')}
+								onLogout={doMonoizeLogout}
+								onSquare={openMonoizeSquare}
+								onApiKey={() => openProviderCard('monoize')}
+								onUsage={() => (section = 'usage')}
+								onPurchase={() => (section = 'purchase')}
+							/>
+						{:else if account.state === 'loading'}
+							<div class="acct-wait" role="status" aria-live="polite">
+								<CircleNotchIcon size={16} class="spin" />
+								<span>{t('settings.account.loading')}</span>
+							</div>
+						{:else if account.state === 'error'}
+							<SettingsSection>
+								<SettingsRow id="account-login" title={t('settings.page.lynshenAccount')} description={t('settings.account.readFailed', { msg: account.error })}>
+									<Button size="sm" onclick={() => void account.read()}>{t('common.retry')}</Button>
+								</SettingsRow>
+							</SettingsSection>
+						{:else}
+							<SettingsSection>
+								<SettingsRow id="account-login" title={t('settings.page.lynshenAccount')} description={t('settings.account.notLoggedIn')}>
+									<Button variant="primary" size="sm" onclick={() => { editing = '__monoize__'; }}><SignInIcon size={14} /> {t('settings.monoize.loginRegister')}</Button>
+								</SettingsRow>
+							</SettingsSection>
+						{/if}
+						<div class="stack-gap" id="set-devices"><DevicesSection onSignIn={() => { section = 'account'; editing = '__monoize__'; }} onTopUp={() => (section = 'purchase')} /></div>
+						<div class="stack-gap" id="set-invite"><InviteSection onSignIn={() => { section = 'account'; editing = '__monoize__'; }} /></div>
+					</div>
+
+				{:else if activePageKey === 'usage'}
+					<div class="subpane">
+						<OverviewPanel />
+						<div class="stack-gap" id="set-purchase"><PurchaseSection onSignIn={() => { section = 'account'; editing = '__monoize__'; }} /></div>
+					</div>
+
+				{:else if activePageKey === 'models'}
+					<div class="subpane">
+							<SettingsSection title={t('settings.page.defaults')}>
+								<SettingsRow id="default-model" title={t('settings.behavior.defaultModel')} description={allModelOpts.length ? undefined : t('settings.behavior.noModels')}>
+									<div class="w-model">
+										<ModelPicker
+											items={defaultItems}
+											value={modelKey}
+											label={t('settings.behavior.defaultModel')}
+											placeholder={t('settings.behavior.selectModel')}
+											onChange={(key) => {
+												modelKey = key;
+												applyModel(key);
+											}}
+										/>
+									</div>
+								</SettingsRow>
+								{#if effortOpts.length}
+									<SettingsRow id="reasoning-effort" title={t('settings.behavior.reasoningEffort')} description={t('settings.page.reasoningEffortDesc')}>
+										<Segmented bind:value={cfg.reasoning_effort} options={effortOpts} />
+									</SettingsRow>
+								{/if}
+								<SettingsRow id="project-instructions" title={t('settings.behavior.includeProjectInstructions')} description={t('settings.behavior.includeProjectInstructionsSub')}>
+									<Switch bind:checked={cfg.include_project_instructions} label={t('settings.behavior.includeProjectInstructions')} />
+								</SettingsRow>
+							</SettingsSection>
+
+							<SettingsMore label="摘要压缩、标题与生图模型" bind:open={secondaryModelsMoreOpen}>
+								<SettingsSection>
+									<SettingsRow id="compact-model" title={t('settings.behavior.compactModel')} description={t('settings.behavior.compactModelHint')}>
+										<div class="w-model">
+											<ModelPicker
+												items={chatItems(cfg.compact_model ?? '')}
+												value={cfg.compact_model ?? ''}
+												extras={[{ value: '', label: t('settings.behavior.followCurrentModel'), active: false }]}
+												label={t('settings.behavior.compactModel')}
+												remember={false}
+												onChange={(v) => (cfg.compact_model = v)}
+											/>
+										</div>
+									</SettingsRow>
+									<SettingsRow id="compaction-threshold" title={t('settings.behavior.compactionThreshold')} description={t('settings.behavior.compactionThresholdSub')}>
+										<div class="w-num"><TextField bind:value={cfg.compaction_threshold_percent} type="number" align="right" /></div>
+										<span class="unit">%</span>
+									</SettingsRow>
+									<SettingsRow id="title-model" title={t('settings.behavior.titleModel')} description={t('settings.behavior.titleModelHint')}>
+										<div class="w-model">
+											<ModelPicker
+												items={chatItems(cfg.title_model ?? '')}
+												value={cfg.title_model ?? ''}
+												extras={[{ value: '', label: t('settings.behavior.followMainModel'), active: false }]}
+												label={t('settings.behavior.titleModel')}
+												remember={false}
+												onChange={(v) => (cfg.title_model = v)}
+											/>
+										</div>
+									</SettingsRow>
+									<SettingsRow id="image-model" title={t('settings.behavior.imageModel')} description={t('settings.behavior.imageModelHint')}>
+										<div class="w-model">
+											<ModelPicker
+												items={imageItems}
+												value={cfg.image_model ?? ''}
+												extras={[{ value: '', label: t('settings.behavior.imageModelAuto'), active: false }]}
+												label={t('settings.behavior.imageModel')}
+												remember={false}
+												onChange={(v) => (cfg.image_model = v)}
+											/>
+										</div>
+									</SettingsRow>
+								</SettingsSection>
+							</SettingsMore>
+						</div>
+				{:else if activePageKey === 'providers'}
+					<div class="subpane">
+							{@render loginNotice()}
+							<SettingsSection>
+								<SettingsRow id="default-provider" title={t('settings.page.defaultProvider')}>
+									<div class="w-md">
+										<Select value={cfg.provider ?? ''} options={providerOpts} onChange={setDefaultId} placeholder={t('settings.page.selectProvider')}>
+											{#snippet item(o)}
+												<span class="tile sm"><Vendor provider={o.value} size={15} /></span>
+												<span class="ell">{o.label}</span>
+											{/snippet}
+										</Select>
+									</div>
+								</SettingsRow>
+							</SettingsSection>
+							<SettingsSection id="provider-list" title={t('settings.account.groupLabel')}>
+								{#each addedProviders as p (p.id)}
+									<ProviderAccountCard
+										provider={p}
+										authed={keyed.includes(p.id) || (p.id === 'lynshen' && !!monoizeUser)}
+										isDefault={cfg.provider === p.id}
+										open={editing === p.id}
+										{loggingIn}
+										{lynshenBal}
+										{deepseekBal}
+										{deepseekTotal}
+										{monoizeBal}
+										{monoizeTotal}
+										{monoizeModelsMsg}
+										{monoizeUser}
+										bind:keyInput
+										{cap}
+										onCardClick={cardClick}
+										onLogin={login}
+										onAuthChange={async () => { keyed = await readAuthProviders(); onAuthChange?.(); }}
+										onLogout={logout}
+										onSaveKey={saveKey}
+										onSetDefault={selectProvider}
+										onEdit={openEdit}
+										onDelete={deleteProvider}
+										onRefreshModels={refreshMonoizeModels}
+										onOpenMonoizeLogin={() => {
+											editing = '__monoize__';
+										}}
+										onMonoizeLogout={doMonoizeLogout}
+										onOpenSquare={openMonoizeSquare}
+									/>
+								{/each}
+								<button class="addrow" id="set-provider-add" onclick={openCreate}><PlusIcon size={16} /> {t('settings.custom.add')}</button>
+							</SettingsSection>
+							{#if editing === '__catalog__' || editing === '__key__' || editing === '__new__' || editing === '__edit__'}
+								<Modal
+									title={editing === '__edit__' && editTarget
+										? t('settings.custom.editTitle', { provider: editTarget.name ?? cap(editTarget.id) })
+										: editing === '__new__'
+											? selectedCatalog
+												? t('settings.catalog.connect', { provider: selectedCatalog.name })
+												: t('settings.custom.title')
+											: t('settings.custom.add')}
+									width={editing === '__new__' || editing === '__edit__' || (editing === '__key__' && keyCustomize) ? 600 : 540}
+									padded={false}
+									footer={editing === '__new__' || editing === '__edit__' ? formFooter : undefined}
+									onClose={() => {
+										editing = null;
+										editTarget = null;
+									}}
+								>
+									{#if editing === '__catalog__'}
+										<ProviderCatalogPicker
+											providers={addable}
+											onSelect={selectCatalogProvider}
+											onCustom={openCustom}
+											onCancel={() => (editing = null)}
+										/>
+									{:else if editing === '__key__' && keyTarget}
+										<div class="keystep">
+											<div class="keyhead">
+												<span class="tile"><Vendor provider={keyTarget.id} size={18} /></span>
+												<span class="keyname">{t('settings.catalog.connect', { provider: cap(keyTarget.id) })}</span>
+											</div>
+											{#if ['openai', 'openai-codex'].includes(keyTarget.id)}
+												<ProviderSignIn provider={keyTarget.id === 'openai' ? 'openai-codex' : keyTarget.id} onSuccess={async () => { keyed = await readAuthProviders(); editing = null; onAuthChange?.(); }} />
+											{/if}
+											<TextField bind:value={keyInput} type="password" mono placeholder={t('settings.account.keyPlaceholder', { id: keyTarget.id })} />
+											<button class="advhead" aria-expanded={keyCustomize} onclick={() => (keyCustomize = !keyCustomize)}>
+												<span class="chev" class:open={keyCustomize}><CaretRightIcon size={12} /></span>
+												{t('settings.builtin.expander')}
+											</button>
+											{#if keyCustomize}
+												<div class="keyform">
+													<CustomProviderForm
+														bind:this={providerForm}
+														bind:form
+														formats={FORMATS}
+														mode="builtin"
+														builtinDefaults={builtinDefaults(keyTarget.id)}
+														showKey={false}
+														discover={discoverModels}
+														lookup={knownModel}
+														onSubmit={(f) => {
+															if (!keyTarget) return;
+															saveBuiltinSettings(keyTarget.id, f);
+															void saveKey(keyTarget.id);
+														}}
+													/>
+												</div>
+											{/if}
+											<div class="keyfoot">
+												<Button variant="ghost" size="sm" onclick={() => (editing = '__catalog__')}>{t('settings.page.back')}</Button>
+												<Button
+													variant="primary"
+													size="sm"
+													disabled={!keyInput.trim()}
+													onclick={() => {
+														if (keyCustomize) providerForm?.submit();
+														else if (keyTarget) void saveKey(keyTarget.id);
+													}}>{t('settings.catalog.addProvider')}</Button
+												>
+											</div>
+										</div>
+									{:else if editing === '__new__' || editing === '__edit__'}
+										<CustomProviderForm
+											bind:this={providerForm}
+											bind:form
+											formats={FORMATS}
+											mode={editing === '__edit__' ? (editTarget?.builtin ? 'builtin' : 'edit') : 'create'}
+											builtinDefaults={editTarget?.builtin ? builtinDefaults(editTarget.id) : undefined}
+											discover={discoverModels}
+											lookup={knownModel}
+											taken={allProviders.map((p) => p.id)}
+											keyRequired={editing === '__new__' && !!selectedCatalog}
+											keyed={!!editTarget && keyed.includes(editTarget.id)}
+											onSubmit={saveProvider}
+										/>
+									{/if}
+								</Modal>
+							{/if}
+						</div>
+				{:else if activePageKey === 'styles'}
+					<div class="subpane">
+						<StylesSection project={chat && !chat.isChatMode ? chat.cwd : ''} />
+					</div>
+
+				{:else if activePageKey === 'voice'}
+					<div class="subpane">
+						<SettingsSection title={t('settings.voice.groupLabel')}>
+							<SettingsRow id="voice-provider" title={t('settings.voice.provider')}>
+								<div class="w-md"><Select value={asr.provider} options={asrOptions} onChange={selectAsr} /></div>
+							</SettingsRow>
+							<SettingsRow id="voice-key" title={t('settings.page.voiceKey')}>
+								{#snippet detail()}
+									{#if keyed.includes(selectedAsr.authKey)}<span class="keyok"><CheckCircleIcon size={13} /> {t('settings.account.keyed')}</span>{/if}
+								{/snippet}
+								<div class="w-md"><TextField bind:value={asrKey} type="password" placeholder={t('settings.voice.keyPlaceholder', { provider: selectedAsr.name })} /></div>
+								<Button variant="primary" size="sm" disabled={!asrKey.trim()} onclick={saveAsrKey}>{t('settings.account.saveKey')}</Button>
+								{#if keyed.includes(selectedAsr.authKey)}
+									<Button variant="ghost" size="sm" onclick={() => logout(selectedAsr.authKey)}>{t('settings.account.clearKey')}</Button>
+								{/if}
+							</SettingsRow>
 							<SettingsRow id="voice-base-url" title={t('settings.voice.baseUrl')}>
 								<div class="w-lg"><TextField bind:value={asr.base_url} mono placeholder={selectedAsr.baseUrl} /></div>
 							</SettingsRow>
@@ -1321,252 +1693,14 @@
 								<div class="w-lg"><TextField bind:value={asr.model} mono placeholder={selectedAsr.model} /></div>
 							</SettingsRow>
 						</SettingsSection>
-					</SettingsMore>
-				{:else if current === 'providers'}
-					{@render loginNotice()}
-					<SettingsSection>
-						<SettingsRow id="default-provider" title={t('settings.page.defaultProvider')}>
-							<div class="w-md">
-								<Select value={cfg.provider ?? ''} options={providerOpts} onChange={setDefaultId} placeholder={t('settings.page.selectProvider')}>
-									{#snippet item(o)}
-										<span class="tile sm"><Vendor provider={o.value} size={15} /></span>
-										<span class="ell">{o.label}</span>
-									{/snippet}
-								</Select>
-							</div>
-						</SettingsRow>
-					</SettingsSection>
-					<SettingsSection id="provider-list" title={t('settings.account.groupLabel')}>
-						{#each addedProviders as p (p.id)}
-							<ProviderAccountCard
-								provider={p}
-								authed={keyed.includes(p.id) || (p.id === 'lynshen' && !!monoizeUser)}
-								isDefault={cfg.provider === p.id}
-								open={editing === p.id}
-								{loggingIn}
-								{lynshenBal}
-								{deepseekBal}
-								{deepseekTotal}
-								{monoizeBal}
-								{monoizeTotal}
-								{monoizeModelsMsg}
-								{monoizeUser}
-								bind:keyInput
-								{cap}
-								onCardClick={cardClick}
-								onLogin={login}
-								onAuthChange={async () => { keyed = await readAuthProviders(); onAuthChange?.(); }}
-								onLogout={logout}
-								onSaveKey={saveKey}
-								onSetDefault={selectProvider}
-								onEdit={openEdit}
-								onDelete={deleteProvider}
-								onRefreshModels={refreshMonoizeModels}
-								onOpenMonoizeLogin={() => {
-									editing = '__monoize__';
-								}}
-								onMonoizeLogout={doMonoizeLogout}
-								onOpenSquare={openMonoizeSquare}
-							/>
-						{/each}
-						<button class="addrow" id="set-provider-add" onclick={openCreate}><PlusIcon size={16} /> {t('settings.custom.add')}</button>
-					</SettingsSection>
-					{#snippet formFooter()}
-						{#if editing === '__edit__' && editTarget?.builtin}
-							<span class="foot-start"><Button variant="ghost" size="sm" onclick={() => providerForm?.resetDefaults?.()}>{t('settings.builtin.reset')}</Button></span>
-						{/if}
-						<Button
-							variant="ghost"
-							size="sm"
-							onclick={() => {
-								if (editing === '__edit__') {
-									editing = null;
-									editTarget = null;
-								} else editing = '__catalog__';
-							}}>{editing === '__edit__' ? t('common.cancel') : t('settings.page.back')}</Button
-						>
-						<Button variant="primary" size="sm" onclick={() => providerForm?.submit()}
-							>{editing === '__edit__'
-								? t('settings.custom.save')
-								: selectedCatalog
-									? t('settings.catalog.addProvider')
-									: t('settings.custom.create')}</Button
-						>
-					{/snippet}
-					{#if editing === '__catalog__' || editing === '__key__' || editing === '__new__' || editing === '__edit__'}
-						<Modal
-							title={editing === '__edit__' && editTarget
-								? t('settings.custom.editTitle', { provider: editTarget.name ?? cap(editTarget.id) })
-								: editing === '__new__'
-									? selectedCatalog
-										? t('settings.catalog.connect', { provider: selectedCatalog.name })
-										: t('settings.custom.title')
-									: t('settings.custom.add')}
-							width={editing === '__new__' || editing === '__edit__' || (editing === '__key__' && keyCustomize) ? 600 : 540}
-							padded={false}
-							footer={editing === '__new__' || editing === '__edit__' ? formFooter : undefined}
-							onClose={() => {
-								editing = null;
-								editTarget = null;
-							}}
-						>
-							{#if editing === '__catalog__'}
-								<ProviderCatalogPicker
-									providers={addable}
-									onSelect={selectCatalogProvider}
-									onCustom={openCustom}
-									onCancel={() => (editing = null)}
-								/>
-							{:else if editing === '__key__' && keyTarget}
-								<div class="keystep">
-									<div class="keyhead">
-										<span class="tile"><Vendor provider={keyTarget.id} size={18} /></span>
-										<span class="keyname">{t('settings.catalog.connect', { provider: cap(keyTarget.id) })}</span>
-									</div>
-									{#if ['openai', 'openai-codex'].includes(keyTarget.id)}
-										<ProviderSignIn provider={keyTarget.id === 'openai' ? 'openai-codex' : keyTarget.id} onSuccess={async () => { keyed = await readAuthProviders(); editing = null; onAuthChange?.(); }} />
-									{/if}
-									<TextField bind:value={keyInput} type="password" mono placeholder={t('settings.account.keyPlaceholder', { id: keyTarget.id })} />
-									<button class="advhead" aria-expanded={keyCustomize} onclick={() => (keyCustomize = !keyCustomize)}>
-										<span class="chev" class:open={keyCustomize}><CaretRightIcon size={12} /></span>
-										{t('settings.builtin.expander')}
-									</button>
-									{#if keyCustomize}
-										<div class="keyform">
-											<CustomProviderForm
-												bind:this={providerForm}
-												bind:form
-												formats={FORMATS}
-												mode="builtin"
-												builtinDefaults={builtinDefaults(keyTarget.id)}
-												showKey={false}
-												discover={discoverModels}
-												lookup={knownModel}
-												onSubmit={(f) => {
-													if (!keyTarget) return;
-													saveBuiltinSettings(keyTarget.id, f);
-													void saveKey(keyTarget.id);
-												}}
-											/>
-										</div>
-									{/if}
-									<div class="keyfoot">
-										<Button variant="ghost" size="sm" onclick={() => (editing = '__catalog__')}>{t('settings.page.back')}</Button>
-										<Button
-											variant="primary"
-											size="sm"
-											disabled={!keyInput.trim()}
-											onclick={() => {
-												if (keyCustomize) providerForm?.submit();
-												else if (keyTarget) void saveKey(keyTarget.id);
-											}}>{t('settings.catalog.addProvider')}</Button
-										>
-									</div>
-								</div>
-							{:else if editing === '__new__' || editing === '__edit__'}
-								<CustomProviderForm
-									bind:this={providerForm}
-									bind:form
-									formats={FORMATS}
-									mode={editing === '__edit__' ? (editTarget?.builtin ? 'builtin' : 'edit') : 'create'}
-									builtinDefaults={editTarget?.builtin ? builtinDefaults(editTarget.id) : undefined}
-									discover={discoverModels}
-									lookup={knownModel}
-									taken={allProviders.map((p) => p.id)}
-									keyRequired={editing === '__new__' && !!selectedCatalog}
-									keyed={!!editTarget && keyed.includes(editTarget.id)}
-									onSubmit={saveProvider}
-								/>
+
+						<SettingsSection title={t('settings.network.proxyTitle')}>
+							<SettingsRow id="network-proxy" title={t('settings.network.proxy')} description={t('settings.network.proxyHint')}>
+								<div class="w-proxy"><TextField bind:value={cfg.network_proxy} placeholder="http://127.0.0.1:7890" mono /></div>
+							</SettingsRow>
+							{#if (cfg.network_proxy ?? '').trim() && !proxyValid(cfg.network_proxy)}
+								<p class="field-err">{t('settings.network.proxyInvalid')}</p>
 							{/if}
-						</Modal>
-					{/if}
-				{:else if current === 'models'}
-					<SettingsSection title={t('settings.page.defaults')}>
-						<SettingsRow id="default-model" title={t('settings.behavior.defaultModel')} description={allModelOpts.length ? undefined : t('settings.behavior.noModels')}>
-							<div class="w-model">
-								<ModelPicker
-									items={defaultItems}
-									value={modelKey}
-									label={t('settings.behavior.defaultModel')}
-									placeholder={t('settings.behavior.selectModel')}
-									onChange={(key) => {
-										modelKey = key;
-										applyModel(key);
-									}}
-								/>
-							</div>
-						</SettingsRow>
-						{#if effortOpts.length}
-							<SettingsRow id="reasoning-effort" title={t('settings.behavior.reasoningEffort')} description={t('settings.page.reasoningEffortDesc')}>
-								<Segmented bind:value={cfg.reasoning_effort} options={effortOpts} />
-							</SettingsRow>
-						{/if}
-						<SettingsRow id="project-instructions" title={t('settings.behavior.includeProjectInstructions')} description={t('settings.behavior.includeProjectInstructionsSub')}>
-							<Switch bind:checked={cfg.include_project_instructions} label={t('settings.behavior.includeProjectInstructions')} />
-						</SettingsRow>
-					</SettingsSection>
-					<SettingsMore>
-						<SettingsSection title={t('settings.behavior.compaction')}>
-							<SettingsRow id="compact-model" title={t('settings.behavior.compactModel')} description={t('settings.behavior.compactModelHint')}>
-								<div class="w-model">
-									<!-- Empty: the conversation's current model (ticket #47; LynShen CLI 0.7.8). -->
-									<ModelPicker
-										items={chatItems(cfg.compact_model ?? '')}
-										value={cfg.compact_model ?? ''}
-										extras={[{ value: '', label: t('settings.behavior.followCurrentModel'), active: false }]}
-										label={t('settings.behavior.compactModel')}
-										remember={false}
-										onChange={(v) => (cfg.compact_model = v)}
-									/>
-								</div>
-							</SettingsRow>
-							<SettingsRow id="compaction-threshold" title={t('settings.behavior.compactionThreshold')} description={t('settings.behavior.compactionThresholdSub')}>
-								<div class="w-num"><TextField bind:value={cfg.compaction_threshold_percent} type="number" align="right" /></div>
-								<span class="unit">%</span>
-							</SettingsRow>
-						</SettingsSection>
-						<SettingsSection title={t('settings.behavior.titles')}>
-							<SettingsRow id="title-model" title={t('settings.behavior.titleModel')} description={t('settings.behavior.titleModelHint')}>
-								<div class="w-model">
-									<ModelPicker
-										items={chatItems(cfg.title_model ?? '')}
-										value={cfg.title_model ?? ''}
-										extras={[{ value: '', label: t('settings.behavior.followMainModel'), active: false }]}
-										label={t('settings.behavior.titleModel')}
-										remember={false}
-										onChange={(v) => (cfg.title_model = v)}
-									/>
-								</div>
-							</SettingsRow>
-						</SettingsSection>
-						<SettingsSection title={t('settings.behavior.images')}>
-							<SettingsRow id="image-model" title={t('settings.behavior.imageModel')} description={t('settings.behavior.imageModelHint')}>
-								<div class="w-model">
-									<ModelPicker
-										items={imageItems}
-										value={cfg.image_model ?? ''}
-										extras={[{ value: '', label: t('settings.behavior.imageModelAuto'), active: false }]}
-										label={t('settings.behavior.imageModel')}
-										remember={false}
-										onChange={(v) => (cfg.image_model = v)}
-									/>
-								</div>
-							</SettingsRow>
-						</SettingsSection>
-					</SettingsMore>
-				{:else if current === 'styles'}
-					<StylesSection project={chat && !chat.isChatMode ? chat.cwd : ''} />
-				{:else if current === 'network'}
-					<SettingsSection title={t('settings.network.proxyTitle')}>
-						<SettingsRow id="network-proxy" title={t('settings.network.proxy')} description={t('settings.network.proxyHint')}>
-							<div class="w-proxy"><TextField bind:value={cfg.network_proxy} placeholder="http://127.0.0.1:7890" mono /></div>
-						</SettingsRow>
-						{#if (cfg.network_proxy ?? '').trim() && !proxyValid(cfg.network_proxy)}
-							<p class="field-err">{t('settings.network.proxyInvalid')}</p>
-						{/if}
-					</SettingsSection>
-					<SettingsMore>
-						<SettingsSection title={t('settings.page.requests')}>
 							<SettingsRow id="retry-attempts" title={t('settings.behavior.retryAttempts')} description={t('settings.behavior.retryAttemptsHint', { max: RETRY_ATTEMPTS_MAX })}>
 								<div class="w-num"><TextField bind:value={cfg.retry_attempts} type="number" align="right" /></div>
 							</SettingsRow>
@@ -1579,57 +1713,63 @@
 								<span class="unit">{t('settings.behavior.seconds')}</span>
 							</SettingsRow>
 						</SettingsSection>
-					</SettingsMore>
-				{:else if current === 'mcp'}
-					<!-- The LynShen CLI's servers; only a LynShen session can apply edits live. -->
-					<McpSection {sessionId} chat={caps(chat).mcpManage ? chat : undefined} />
-					<!-- A built-in extension of the LynShen engine, off until turned on here. -->
-					<AndroidUseSection />
-				{:else if current === 'skills'}
-					<!-- The marketplace is this page's second tab ('market' opens it). -->
-					<SkillsSection
-						tab={section === 'market' ? 'market' : 'installed'}
-						onTab={(tab) => (section = tab === 'market' ? 'market' : 'skills')}
-						backend={chat?.backendId === 'claude' ? 'claude' : 'lynshen'}
-						project={chat && !chat.isChatMode ? chat.cwd : ''}
-						onImport={() => (section = 'import')}
-					/>
-				{:else if current === 'plugins'}
-					<PluginsSection onOpen={(key) => (section = key)} />
-				{:else if current === 'agents'}
-					<BackendSection />
-					<ShellSection {onClose} />
-					{#if chat && caps(chat).ruleScopes}<PermissionRulesSection {sessionId} {chat} />{/if}
-					<SettingsMore>
-						<SettingsSection id="dependencies" title={t('setup.deps.title')}>
-							{#snippet action()}
-								<button class="iconbtn" title={t('setup.deps.recheck')} aria-label={t('setup.deps.recheck')} disabled={deps.loading} onclick={recheckDeps}>
-									{#if deps.loading}<CircleNotchIcon size={14} class="spin" />{:else}<ArrowsClockwiseIcon size={14} />{/if}
-								</button>
-							{/snippet}
-							<Dependencies ids={depIds} heading={false} flat />
+					</div>
+
+				{:else if activePageKey === 'agents'}
+					<div class="subpane">
+						<BackendSection />
+						<div class="stack-gap"><AcpSection /></div>
+						<div class="stack-gap"><SandboxSection {project} {sessions} /></div>
+						<div class="stack-gap"><ShellSection {onClose} /></div>
+						{#if chat && caps(chat).ruleScopes}<div class="stack-gap"><PermissionRulesSection {sessionId} {chat} /></div>{/if}
+						<div class="stack-gap"><TeamSection project={chat && !chat.isChatMode ? chat.cwd : ''} /></div>
+						<div class="stack-gap"><AppToolsSection /></div>
+						<SettingsMore label={t('setup.deps.title')} bind:open={depsMoreOpen}>
+							<SettingsSection>
+								<div class="deps-head" id="set-dependencies">
+									<button class="iconbtn" title={t('setup.deps.recheck')} aria-label={t('setup.deps.recheck')} disabled={deps.loading} onclick={recheckDeps}>
+										{#if deps.loading}<CircleNotchIcon size={14} class="spin" />{:else}<ArrowsClockwiseIcon size={14} />{/if}
+									</button>
+								</div>
+								<Dependencies ids={depIds} heading={false} flat />
+							</SettingsSection>
+						</SettingsMore>
+					</div>
+
+				{:else if activePageKey === 'skills'}
+					<div class="subpane">
+						<SkillsSection
+							tab={section === 'market' ? 'market' : 'installed'}
+							onTab={(tab) => (section = tab === 'market' ? 'market' : 'skills')}
+							backend={chat?.backendId === 'claude' ? 'claude' : 'lynshen'}
+							project={chat && !chat.isChatMode ? chat.cwd : ''}
+							onImport={() => (section = 'import')}
+						/>
+					</div>
+
+				{:else if activePageKey === 'plugins'}
+					<div class="subpane">
+						<PluginsSection onOpen={(key) => (section = key)} />
+						<div class="stack-gap"><McpSection {sessionId} chat={caps(chat).mcpManage ? chat : undefined} /></div>
+						<div class="stack-gap"><AndroidUseSection /></div>
+					</div>
+
+				{:else if activePageKey === 'remote'}
+					<div class="subpane">
+						<RemoteSection onSignIn={() => { section = 'account'; editing = '__monoize__'; }} />
+						<div class="stack-gap"><ChatConnectorsSection /></div>
+						<div class="stack-gap"><ImportSection {onImported} {onOpenSession} /></div>
+					</div>
+
+				{:else if activePageKey === 'about'}
+					<UpdateCard />
+					<SettingsMore label={t('settings.licenses.title')} bind:open={licensesMoreOpen}>
+						<SettingsSection>
+							<ThirdPartyNotices />
 						</SettingsSection>
 					</SettingsMore>
-				{:else if current === 'sandbox'}
-					<SandboxSection {project} {sessions} />
-				{:else if current === 'team'}
-					<TeamSection project={chat && !chat.isChatMode ? chat.cwd : ''} />
-				{:else if current === 'apptools'}
-					<AppToolsSection />
-				{:else if current === 'acp'}
-					<AcpSection />
-				{:else if current === 'import'}
-					<ImportSection {onImported} {onOpenSession} />
-				{:else if current === 'remote'}
-					<RemoteSection onSignIn={() => { section = 'account'; editing = '__monoize__'; }} />
-				{:else if current === 'chat'}
-					<ChatConnectorsSection />
-				{:else if current === 'updates'}
-					<UpdateCard />
-					<ThirdPartyNotices />
 				{/if}
 				</div>
-				{/key}
 
 				{#if squareOpen}
 					<Modal title={t('settings.monoize.squareTitle')} width={620} padded={false} onClose={() => (squareOpen = false)}>
@@ -1666,10 +1806,12 @@
 						</div>
 					</Modal>
 				{/if}
+				</div>
 			</div>
+		{/key}
 		</div>
-	{/key}
 	</div>
+</div>
 </div>
 
 {#if editing === '__monoize__'}
@@ -1739,88 +1881,82 @@
 		margin-top: 14px;
 	}
 
-	/* Covers the content panel; the rail and title bar stay around it. */
-	.settings {
-		position: absolute;
+	/* Aogiri editorial Settings modal dialog — matches the client frame. */
+	.settings-backdrop {
+		position: fixed;
 		inset: 0;
-		z-index: 20;
+		z-index: 60;
 		display: flex;
+		align-items: center;
+		justify-content: center;
+		padding: 24px;
+		background: var(--scrim);
+		-webkit-backdrop-filter: blur(4px);
+		backdrop-filter: blur(4px);
+		animation: scrim-in var(--t-fast) var(--ease-enter);
+	}
+	.settings {
+		display: flex;
+		width: min(1040px, calc(100vw - 48px));
+		height: min(720px, calc(100vh - 56px));
+		max-width: 100%;
+		max-height: 100%;
 		min-width: 0;
-		animation: pane-in var(--t-med) var(--ease-out);
+		overflow: hidden;
+		border-radius: 16px;
+		border: 1px solid var(--border);
+		background: var(--bg);
+		box-shadow: var(--shadow-modal);
+		animation: sheet-in var(--t-med) var(--ease-enter);
 	}
 
-	/* ---------- nav column (the session list's place and fill) ---------- */
-	/* The full-panel page's navigation (design.md, "Full-panel page"): the
-	   frame tone at the navigator's width, a --divider at its edge. */
+	/* ---------- natural 3-group left rail (248px, roomy clickable rows) ---------- */
 	.nav {
 		flex-shrink: 0;
+		width: 248px;
+		flex: 0 0 248px;
 		display: flex;
 		flex-direction: column;
 		min-height: 0;
 		border-right: 1px solid var(--divider);
-		background: var(--sidebar);
-	}
-	:global(:root[data-vibrancy='on']) .nav {
-		background: var(--vibrancy-tint);
-	}
-	/* Over a custom background the image shows through, at --chrome-tint,
-	   blurred when glass is on (app.css, prefs.svelte.ts). */
-	:global(:root[data-canvas-bg]) .nav {
-		background: color-mix(in oklab, var(--sidebar) var(--chrome-tint), transparent);
-	}
-	:global(:root[data-canvas-bg][data-glass]) .nav {
-		-webkit-backdrop-filter: var(--glass-filter);
-		backdrop-filter: var(--glass-filter);
-	}
-	.nav-head {
-		display: flex;
-		align-items: center;
-		gap: 6px;
-		height: 48px;
-		margin: 0 8px;
-	}
-	.nav-head h2 {
-		margin: 0;
-		font-size: var(--fs-lg);
-		font-weight: 600;
-		line-height: 24px;
-		color: var(--text);
-	}
-	.back {
-		display: inline-flex;
-		align-items: center;
-		justify-content: center;
-		width: 28px;
-		height: 28px;
-		padding: 0;
-		border: none;
-		border-radius: var(--r-sm);
-		background: none;
-		color: var(--dim);
-		cursor: pointer;
-		transition:
-			background var(--t-fast) var(--ease-out),
-			color var(--t-fast) var(--ease-out);
-	}
-	.back:hover {
-		background: var(--surface2);
-		color: var(--text);
+		background: var(--rail);
 	}
 	.search {
 		display: flex;
 		align-items: center;
-		gap: 6px;
-		height: 28px;
-		margin: 0 8px 8px;
-		padding: 0 8px;
-		border: 1px solid var(--border);
-		border-radius: var(--r-sm);
-		background: var(--bg);
+		gap: 7px;
+		height: 36px;
+		margin: 14px 12px 10px;
+		padding: 0 10px;
+		border: 1px solid var(--hairline);
+		border-radius: 8px;
+		background: var(--surface);
 		color: var(--dim2);
 		cursor: text;
+		transition:
+			background var(--t-fast) var(--ease-out),
+			border-color var(--t-fast) var(--ease-out);
 	}
 	.search:focus-within {
 		border-color: var(--border-strong);
+		background: var(--bg);
+	}
+	.search-clear {
+		display: inline-flex;
+		align-items: center;
+		justify-content: center;
+		width: 16px;
+		height: 16px;
+		padding: 0;
+		border: none;
+		border-radius: var(--r-full);
+		background: none;
+		color: var(--dim2);
+		cursor: pointer;
+	}
+	.search-clear:hover {
+		background: var(--surface2);
+		color: var(--text);
 	}
 	.search input {
 		flex: 1;
@@ -1831,7 +1967,7 @@
 		background: none;
 		color: var(--text);
 		font: inherit;
-		font-size: var(--fs-sm);
+		font-size: 13.5px;
 		outline: none;
 	}
 	.search input::placeholder {
@@ -1843,41 +1979,169 @@
 		overflow-y: auto;
 		display: flex;
 		flex-direction: column;
-		gap: 1px;
-		padding: 0 8px 16px;
+		justify-content: flex-start;
+		gap: 3px;
+		padding: 4px 12px 14px;
+	}
+	.nav-glabel {
+		padding: 16px 12px 6px;
+		font-size: 12px;
+		font-weight: 500;
+		line-height: 16px;
+		color: var(--dim2);
+	}
+	.nav-glabel.first {
+		padding-top: 2px;
 	}
 	.item {
 		display: flex;
 		align-items: center;
-		gap: 8px;
+		gap: 11px;
 		width: 100%;
-		min-height: 28px;
-		padding: 0 8px;
+		height: 38px;
+		min-height: 38px;
+		padding: 0 12px;
 		border: none;
-		border-radius: var(--r-sm);
+		border-radius: 9px;
 		background: none;
 		color: var(--dim);
 		font: inherit;
-		font-size: var(--fs-sm);
-		line-height: 18px;
+		font-size: 14px;
+		font-weight: 450;
+		line-height: 20px;
 		text-align: left;
 		cursor: pointer;
-		transition: background var(--t-fast) var(--ease-base);
+		transition:
+			background var(--t-fast) var(--ease-base),
+			color var(--t-fast) var(--ease-base);
 	}
 	.item:focus-visible {
+		outline: 2px solid var(--brand);
 		outline-offset: -2px;
 	}
 	.item > :global(svg) {
 		flex-shrink: 0;
 		color: var(--dim);
+		transition:
+			transform 240ms cubic-bezier(0.34, 1.56, 0.64, 1),
+			color var(--t-fast) var(--ease-base);
 	}
-	.item:hover,
+	.item:hover:not(.on) {
+		background: var(--surface);
+		color: var(--text);
+	}
+	.item:hover:not(.on) > :global(svg) {
+		color: var(--text);
+	}
+	/* Tactile per-category icon micro-animations. */
+	.item[data-ico='general']:hover > :global(svg) {
+		transform: rotate(60deg);
+	}
+	.item[data-ico='appearance']:hover > :global(svg) {
+		transform: rotate(-14deg) scale(1.08);
+	}
+	.item[data-ico='voice']:hover > :global(svg) {
+		animation: ico-bounce 420ms var(--ease-out);
+	}
+	.item[data-ico='chat']:hover > :global(svg) {
+		transform: translateY(-1.5px) rotate(-8deg) scale(1.08);
+	}
+	.item[data-ico='models']:hover > :global(svg) {
+		animation: ico-pulse 520ms ease-in-out;
+	}
+	.item[data-ico='providers']:hover > :global(svg) {
+		transform: translate(1.5px, -1.5px) scale(1.08);
+	}
+	.item[data-ico='agents']:hover > :global(svg) {
+		animation: ico-wiggle 460ms ease-in-out;
+	}
+	.item[data-ico='usage']:hover > :global(svg) {
+		transform: translateY(-2px) scaleY(1.08);
+	}
+	.item[data-ico='skills']:hover > :global(svg),
+	.item[data-ico='market']:hover > :global(svg) {
+		transform: rotate(-14deg) translate(1px, -1px) scale(1.1);
+	}
+	.item[data-ico='extensions']:hover > :global(svg) {
+		transform: rotate(12deg) scale(1.08);
+	}
+	.item[data-ico='remote']:hover > :global(svg) {
+		animation: ico-wiggle 440ms ease-in-out;
+	}
+	.item[data-ico='about']:hover > :global(svg) {
+		transform: scale(1.14);
+	}
+	@media (prefers-reduced-motion: reduce) {
+		.item > :global(svg) {
+			transform: none !important;
+			animation: none !important;
+			transition: none !important;
+		}
+	}
+	/* Identical to Aogiri's main sidebar active chat pill. */
 	.item.on {
 		background: var(--surface2);
 		color: var(--text);
+		font-weight: 500;
 	}
 	.item.on > :global(svg) {
 		color: var(--text);
+	}
+	/* Bottom-pinned profile row matching Antigravity's sidebar footer. */
+	.acct-foot {
+		margin: 0;
+		display: flex;
+		align-items: center;
+		gap: 10px;
+		padding: 12px 14px;
+		border: none;
+		border-top: 1px solid var(--hairline);
+		border-radius: 0;
+		background: none;
+		color: var(--text);
+		font: inherit;
+		text-align: left;
+		cursor: pointer;
+		transition: background var(--t-fast) var(--ease-base);
+	}
+	.acct-foot:hover,
+	.acct-foot.on {
+		background: var(--surface2);
+	}
+	.acct-av {
+		display: inline-flex;
+		align-items: center;
+		justify-content: center;
+		width: 28px;
+		height: 28px;
+		border-radius: var(--r-full);
+		background: var(--surface2);
+		box-shadow: inset 0 0 0 1px var(--hairline);
+		font-size: 12px;
+		font-weight: 600;
+		color: var(--text);
+		flex-shrink: 0;
+	}
+	.acct-meta {
+		display: flex;
+		flex-direction: column;
+		min-width: 0;
+	}
+	.acct-name {
+		font-size: 13.5px;
+		font-weight: 500;
+		line-height: 18px;
+		white-space: nowrap;
+		overflow: hidden;
+		text-overflow: ellipsis;
+	}
+	.acct-sub {
+		font-size: 11.5px;
+		line-height: 15px;
+		color: var(--dim2);
+		white-space: nowrap;
+		overflow: hidden;
+		text-overflow: ellipsis;
 	}
 	.label {
 		min-width: 0;
@@ -1909,8 +2173,9 @@
 		display: flex;
 		align-items: center;
 		gap: 12px;
-		width: 240px;
+		width: 210px;
 	}
+	/* Monochrome Aogiri slider matching --accent ink. */
 	.glass-ctl input {
 		flex: 1;
 		height: 20px;
@@ -1921,107 +2186,136 @@
 		-webkit-appearance: none;
 	}
 	.glass-ctl input::-webkit-slider-runnable-track {
-		height: 4px;
+		height: 3px;
 		border-radius: var(--r-full);
 		background: linear-gradient(to right, var(--accent) var(--fill), var(--surface2) var(--fill));
 	}
 	.glass-ctl input::-webkit-slider-thumb {
-		width: 16px;
-		height: 16px;
-		margin-top: -6px;
+		width: 14px;
+		height: 14px;
+		margin-top: -5.5px;
 		border-radius: var(--r-full);
 		background: var(--panel);
 		box-shadow:
-			0 0 0 1px var(--border-strong),
+			0 0 0 1.5px var(--accent),
 			var(--shadow-sm);
 		-webkit-appearance: none;
-		transition: transform var(--t-fast) var(--ease-out);
+		transition: transform 140ms cubic-bezier(0.22, 1, 0.36, 1);
 	}
 	.glass-ctl input:active::-webkit-slider-thumb {
-		transform: scale(1.1);
+		transform: scale(1.12);
 	}
 	.glass-val {
 		width: 3ch;
 		color: var(--dim);
 		font-family: var(--font-mono);
-		font-size: var(--fs-xs);
+		font-size: 11.5px;
 		font-variant-numeric: tabular-nums;
 		text-align: right;
 	}
 	.stage {
+		position: relative;
 		flex: 1;
+		min-width: 0;
+		min-height: 0;
+		display: flex;
+		flex-direction: column;
+		background: var(--bg);
+	}
+	.page-head {
+		margin-bottom: 22px;
+		padding-right: 32px;
+	}
+	.page-desc {
+		margin: 4px 0 0;
+		font-size: 13px;
+		line-height: 18px;
+		color: var(--dim2);
+	}
+	.theme-wrap {
+		padding: 14px 0;
+	}
+	.stack-gap {
+		margin-top: 20px;
+	}
+	.deps-head {
+		display: flex;
+		justify-content: flex-end;
+		padding-top: 8px;
+		margin-bottom: 4px;
+	}
+	.subpane {
+		animation: rise var(--t-med) var(--ease-out);
+	}
+	.subpane > :global(.sec:first-child) {
+		margin-top: 0;
+	}
+	.close-btn {
+		position: absolute;
+		top: 14px;
+		right: 16px;
+		z-index: 5;
+		display: inline-flex;
+		align-items: center;
+		justify-content: center;
+		width: 28px;
+		height: 28px;
+		padding: 0;
+		border: none;
+		border-radius: 8px;
+		background: none;
+		color: var(--dim2);
+		cursor: pointer;
+		flex-shrink: 0;
+		transition:
+			background 120ms ease-out,
+			color 120ms ease-out;
+	}
+	.close-btn:hover {
+		background: var(--surface2);
+		color: var(--text);
+	}
+	.main-grid {
+		flex: 1;
+		min-height: 0;
 		min-width: 0;
 		display: grid;
 		grid-template: minmax(0, 1fr) / minmax(0, 1fr);
-		background: var(--bg);
 	}
 	.main {
 		grid-area: 1 / 1;
 		min-width: 0;
+		min-height: 0;
+		overflow-x: hidden;
 		overflow-y: auto;
+		background: var(--bg);
 	}
-	/* Left-aligned next to the nav, like the Claude and ChatGPT settings. */
 	.col {
-		max-width: calc(680px + 2 * 48px);
-		padding: 28px 48px 80px;
+		box-sizing: border-box;
+		width: 100%;
+		max-width: 740px;
+		min-width: 0;
+		padding: 26px 36px 40px;
 		animation: rise var(--t-med) var(--ease-out);
 	}
 	h1 {
 		margin: 0;
 		font-family: var(--font-sans);
-		font-size: var(--fs-lg);
+		font-size: 20px;
 		font-weight: 600;
-		line-height: 32px;
+		line-height: 26px;
+		letter-spacing: -0.02em;
 		color: var(--text);
-	}
-	/* The group's sections: text buttons on one line over a hairline; the open
-	   one in the text colour with a 2px rule in the text colour (no accent
-	   fill, no pill). */
-	.tabs {
-		display: flex;
-		flex-wrap: wrap;
-		gap: 0 20px;
-		margin-top: 12px;
-		box-shadow: inset 0 -1px 0 var(--hairline);
-	}
-	.tab {
-		position: relative;
-		height: 34px;
-		padding: 0;
-		border: none;
-		background: none;
-		color: var(--dim);
-		font: inherit;
-		font-size: var(--fs-sm);
 		white-space: nowrap;
-		cursor: pointer;
-		transition: color var(--t-fast) var(--ease-out);
-	}
-	.tab:hover {
-		color: var(--text);
-	}
-	.tab.on {
-		color: var(--text);
-	}
-	.tab.on::after {
-		content: '';
-		position: absolute;
-		left: 0;
-		right: 0;
-		bottom: 0;
-		height: 2px;
-		border-radius: var(--r-full);
-		background: var(--text);
-	}
-	.tab:focus-visible {
-		outline-offset: 2px;
+		flex-shrink: 0;
 	}
 	.tabpane {
+		min-width: 0;
 		animation: rise var(--t-med) var(--ease-out);
 	}
-	/* The first section sits closer under the title or the tabs. */
+	/* The first section sits flush at the top of the pane. */
 	.tabpane > :global(.sec:first-child) {
-		margin-top: 16px;
+		margin-top: 0;
 	}
 	.notice {
 		margin-top: 20px;
@@ -2058,14 +2352,14 @@
 
 	/* control widths on the right of a row */
 	.w-md {
-		width: 220px;
+		width: 200px;
 	}
 	.w-lg {
-		width: 300px;
+		width: 260px;
 	}
 	/* Model pickers: room for a full model name (a longer one wraps). */
 	.w-model {
-		width: 340px;
+		width: 290px;
 		max-width: 100%;
 	}
 	.w-num {

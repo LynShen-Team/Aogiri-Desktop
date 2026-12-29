@@ -75,7 +75,8 @@
 	import { prefs } from '$lib/prefs.svelte';
 	import { CHAT_PAD, CHAT_PAD_RAIL, CHAT_W_STANDARD, chatColumnPad, chatColumnWidth } from '$lib/chatWidth';
 	import { ReaderInput, followAfterScroll, followTop, shortOfEnd } from '$lib/chatFollow';
-	import { t } from '$lib/i18n';
+	import { getLocale, t } from '$lib/i18n';
+	import { sessionGreeting } from '$lib/greetings';
 	import type { SessionStore } from '$lib/session.svelte';
 	import type { Session } from '$lib/types';
 	import { editorStore } from '$lib/editor/editorStore.svelte';
@@ -2178,7 +2179,7 @@
 			<!-- A conversation with no messages: the greeting one line above
 			     the composer, which sits in the middle of the pane. -->
 			<div class="welcome fresh">
-				<p class="greeting">{t('shell.home.greeting')}</p>
+				<p class="greeting">{sessionGreeting(session.id, getLocale())}</p>
 				{#if session.draft && !project?.chats}<NewSessionPicker {store} {session} />{/if}
 			</div>
 		{/if}

@@ -128,18 +128,17 @@
 </div>
 
 <style>
-	/* The slider: padded hit area around a rail; the thumb is centred on a stop. */
-	/* A 24px pill: stops sit on an inner line inset by the thumb's radius, so
-	   the thumb stays inside the pill at both ends. */
+	/* Tactile 28px recessed pill track: stops sit 14px in from the ends so the
+	   22px spring thumb stays centered inside the track at both ends. */
 	.slider {
-		padding: 0 12px;
-		border-radius: var(--r-sm);
+		padding: 0 14px;
+		border-radius: var(--r-full);
 		cursor: pointer;
 		touch-action: none;
 		outline: none;
 	}
 	.slider:focus-visible {
-		box-shadow: 0 0 0 2px var(--border);
+		box-shadow: 0 0 0 2px color-mix(in oklab, var(--effort-accent) 40%, var(--border));
 	}
 	.slider.disabled {
 		opacity: 0.5;
@@ -147,45 +146,44 @@
 	}
 	.rail {
 		position: relative;
-		height: 24px;
+		height: 28px;
 	}
 	.track,
 	.fill {
 		position: absolute;
 		top: 0;
-		left: -12px;
-		height: 24px;
+		left: -14px;
+		height: 28px;
 		border-radius: var(--r-full);
 	}
 	.track {
-		right: -12px;
-		background: var(--surface2);
+		right: -14px;
+		background: var(--surface);
+		border: 1px solid var(--hairline);
 	}
 	.fill {
-		background: color-mix(in oklab, var(--text) 16%, transparent);
+		background: color-mix(in oklab, var(--text) 14%, transparent);
 		transition:
-			width var(--t-fast) var(--ease-out),
+			width var(--t-med) var(--ease-spring),
 			background var(--t-med) var(--ease-out);
 	}
 	.slider.tinted .fill {
-		background: color-mix(in oklab, var(--effort-accent) 30%, transparent);
+		background: linear-gradient(
+			90deg,
+			color-mix(in oklab, var(--effort-accent) 14%, transparent) 0%,
+			color-mix(in oklab, var(--effort-accent) 34%, transparent) 100%
+		);
 	}
-	/* Top effort: the fill sweeps in the model's colour and the thumb glows. */
+	/* Top effort: animated light sweep along the fill and luminous thumb halo. */
 	.slider.top .fill {
 		background: linear-gradient(
 			90deg,
 			color-mix(in oklab, var(--effort-accent) 22%, transparent) 0%,
-			color-mix(in oklab, var(--effort-accent) 55%, transparent) 50%,
+			color-mix(in oklab, var(--effort-accent) 56%, transparent) 50%,
 			color-mix(in oklab, var(--effort-accent) 22%, transparent) 100%
 		);
 		background-size: 200% 100%;
 		animation: sweep 2.4s linear infinite;
-	}
-	.slider.top .thumb {
-		box-shadow:
-			var(--shadow-pop),
-			0 0 0 3px color-mix(in oklab, var(--effort-accent) 30%, transparent),
-			0 0 18px color-mix(in oklab, var(--effort-accent) 55%, transparent);
 	}
 	.stop {
 		position: absolute;
@@ -193,8 +191,9 @@
 		width: 4px;
 		height: 4px;
 		border-radius: var(--r-full);
-		background: var(--dim2);
+		background: color-mix(in oklab, var(--dim2) 65%, transparent);
 		transform: translate(-50%, -50%);
+		transition: background var(--t-fast) var(--ease-out);
 	}
 	.stop.passed {
 		background: color-mix(in oklab, var(--text) 55%, transparent);
@@ -202,19 +201,47 @@
 	.thumb {
 		position: absolute;
 		top: 50%;
-		width: 20px;
-		height: 20px;
+		width: 22px;
+		height: 22px;
 		border-radius: var(--r-full);
-		background: var(--text);
-		border: 1px solid var(--border);
-		box-shadow: var(--shadow-pop);
+		background: var(--panel);
+		border: 1px solid var(--border-strong);
+		box-shadow: var(--shadow-sm);
 		transform: translate(-50%, -50%);
 		transition:
-			left var(--t-fast) var(--ease-out),
-			box-shadow var(--t-med) var(--ease-out);
+			left var(--t-med) var(--ease-spring),
+			box-shadow var(--t-med) var(--ease-out),
+			transform var(--t-fast) var(--ease-out);
 	}
-	:global([data-theme='light']) .thumb {
-		background: var(--panel);
+	.thumb::after {
+		content: '';
+		position: absolute;
+		inset: 7px;
+		border-radius: var(--r-full);
+		background: var(--effort-accent, var(--text));
+		opacity: 0.78;
+		transition:
+			transform var(--t-fast) var(--ease-spring),
+			opacity var(--t-fast) var(--ease-out);
+	}
+	.slider:hover .thumb {
+		box-shadow:
+			var(--shadow-pop),
+			0 0 0 3px color-mix(in oklab, var(--effort-accent) 16%, transparent);
+	}
+	.slider.dragging .thumb {
+		transform: translate(-50%, -50%) scale(1.06);
+	}
+	.slider.top .thumb {
+		border-color: color-mix(in oklab, var(--effort-accent) 55%, var(--border-strong));
+		box-shadow:
+			var(--shadow-pop),
+			0 0 0 3px color-mix(in oklab, var(--effort-accent) 26%, transparent),
+			0 0 14px color-mix(in oklab, var(--effort-accent) 42%, transparent);
+	}
+	.slider.top .thumb::after {
+		opacity: 1;
+		transform: scale(1.15);
 	}
 	.slider.dragging .thumb,
 	.slider.dragging .fill {
@@ -222,8 +249,8 @@
 	}
 	.ticks {
 		position: relative;
-		height: 14px;
-		margin-top: 4px;
+		height: 16px;
+		margin-top: 6px;
 	}
 	/* Placed by tickLayout; a label with no room stays laid out (measured)
 	   but unseen. */
@@ -234,14 +261,21 @@
 		overflow: hidden;
 		text-overflow: ellipsis;
 		font-size: var(--fs-2xs);
-		line-height: 14px;
+		line-height: 16px;
 		color: var(--dim2);
 		white-space: nowrap;
+		transition: color var(--t-fast) var(--ease-out);
 	}
 	.tick.hide {
 		visibility: hidden;
 	}
 	.tick.on {
 		color: var(--text);
+		font-weight: 500;
+	}
+	@media (prefers-reduced-motion: reduce) {
+		.slider.top .fill {
+			animation: none;
+		}
 	}
 </style>

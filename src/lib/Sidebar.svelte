@@ -9,7 +9,6 @@
 	import BoxArrowUpIcon from 'phosphor-svelte/lib/BoxArrowUpIcon';
 	import CaretRightIcon from 'phosphor-svelte/lib/CaretRightIcon';
 	import MagnifyingGlassIcon from 'phosphor-svelte/lib/MagnifyingGlassIcon';
-	import TrayIcon from 'phosphor-svelte/lib/TrayIcon';
 	import NotePencilIcon from 'phosphor-svelte/lib/NotePencilIcon';
 	import FolderIcon from 'phosphor-svelte/lib/FolderIcon';
 	import FolderOpenIcon from 'phosphor-svelte/lib/FolderOpenIcon';
@@ -85,8 +84,6 @@
 		onOpenAgent = () => {},
 		onAgentSession = () => {},
 		agentPending = () => 0,
-		pendingCount = 0,
-		onDesk = () => {},
 		onHome = () => {},
 		homeOpen = false,
 		onEgg,
@@ -140,10 +137,7 @@
 		onAgentSession?: (agent: AgentView) => void;
 		/** Questions and pending actions of one agent. */
 		agentPending?: (agent: string) => number;
-		/** Questions and pending actions waiting for the user. */
-		pendingCount?: number;
-		onDesk?: () => void;
-		/** The home page (Agent / 项目 / 对话 / 最近). */
+		/** The home page (项目 / 对话 / 最近). */
 		onHome?: () => void;
 		/** The home page is in front. */
 		homeOpen?: boolean;
@@ -547,15 +541,16 @@
 	</div>
 
 	<nav class="primary">
-		<button class="row" onclick={() => (newHere(), endPeek())} aria-label={t('shell.newChat')} data-tip={folded ? t('shell.newChat') : undefined} data-tip-side="right">
+		<button class="row" data-nav-ico="new" onclick={() => (newHere(), endPeek())} aria-label={t('shell.newChat')} data-tip={folded ? t('shell.newChat') : undefined} data-tip-side="right">
 			<NotePencilIcon size={16} /><span class="label">{t('shell.newChat')}</span>
 		</button>
-		<button class="row" class:on={homeOpen} onclick={() => (onHome(), endPeek())} aria-label={t('shell.home.title')} data-tip={folded ? t('shell.home.title') : undefined} data-tip-side="right">
+		<button class="row" data-nav-ico="home" class:on={homeOpen} onclick={() => (onHome(), endPeek())} aria-label={t('shell.home.title')} data-tip={folded ? t('shell.home.title') : undefined} data-tip-side="right">
 			<HouseIcon size={16} weight={homeOpen ? 'fill' : 'regular'} /><span class="label">{t('shell.home.title')}</span>
 		</button>
 		{#if onEgg}
 			<button
 				class="row"
+				data-nav-ico="egg"
 				class:on={eggOpen}
 				onclick={() => (onEgg?.(), endPeek())}
 				aria-label={eggMeta ? `${t('egg.title')} · ${eggMeta}` : t('egg.title')}
@@ -564,18 +559,6 @@
 			>
 				<EggIcon size={16} weight={eggOpen ? 'fill' : 'regular'} /><span class="label">{t('egg.title')}</span>
 				{#if eggMeta}<span class="egg-meta">{eggMeta}</span>{/if}
-			</button>
-		{/if}
-		{#if agentsStatus !== 'off'}
-			<button
-				class="row"
-				onclick={() => (onDesk(), endPeek())}
-				aria-label={pendingCount > 0 ? `${t('shell.desk.title')} · ${pendingCount}` : t('shell.desk.title')}
-				data-tip={folded ? (pendingCount > 0 ? `${t('shell.desk.title')} · ${pendingCount}` : t('shell.desk.title')) : undefined}
-				data-tip-side="right"
-			>
-				<TrayIcon size={16} /><span class="label">{t('shell.desk.title')}</span>
-				{#if pendingCount > 0}<span class="count">{pendingCount}</span><span class="count-dot" aria-hidden="true"></span>{/if}
 			</button>
 		{/if}
 	</nav>
@@ -1041,7 +1024,6 @@
 	.search-row,
 	.list,
 	.primary .label,
-	.primary .count,
 	.primary .egg-meta {
 		transition: opacity var(--t-med) var(--ease-base) 40ms;
 	}
@@ -1055,7 +1037,6 @@
 	.collapsed .search-row,
 	.collapsed .list,
 	.collapsed .primary .label,
-	.collapsed .primary .count,
 	.collapsed .primary .egg-meta {
 		opacity: 0;
 		transition: opacity var(--t-fast) var(--ease-base);
@@ -1177,10 +1158,36 @@
 			background var(--t-fast) var(--ease-out),
 			color var(--t-fast) var(--ease-out);
 	}
+	.tool :global(svg) {
+		transition: transform 220ms cubic-bezier(0.34, 1.56, 0.64, 1);
+	}
 	.tool:hover:not(:disabled),
 	.tool.on {
 		background: var(--surface2);
 		color: var(--text);
+	}
+	.tool:hover:not(:disabled) :global(svg) {
+		transform: scale(1.1) translateY(-1px);
+	}
+	.primary .row :global(svg) {
+		transition: transform 240ms cubic-bezier(0.34, 1.56, 0.64, 1);
+	}
+	.primary .row[data-nav-ico='new']:hover :global(svg) {
+		transform: rotate(-12deg) translate(1px, -1.5px) scale(1.08);
+	}
+	.primary .row[data-nav-ico='home']:hover :global(svg) {
+		transform: translateY(-1.5px) scale(1.08);
+	}
+	.primary .row[data-nav-ico='egg']:hover :global(svg) {
+		animation: ico-wiggle 480ms ease-in-out;
+	}
+	@media (prefers-reduced-motion: reduce) {
+		.tool :global(svg),
+		.primary .row :global(svg) {
+			transform: none !important;
+			animation: none !important;
+			transition: none !important;
+		}
 	}
 	.tool:disabled {
 		opacity: 0.4;
@@ -1339,23 +1346,6 @@
 	.primary .row:focus-visible::before {
 		outline: 2px solid var(--brand-bright);
 		outline-offset: -2px;
-	}
-	/* Collapsed, the pending count becomes a 6px --warn dot on the icon:
-	   something waits for the reader. */
-	.count-dot {
-		position: absolute;
-		top: 10px;
-		left: 25px;
-		width: 6px;
-		height: 6px;
-		border-radius: var(--r-full);
-		background: var(--warn);
-		box-shadow: 0 0 0 2px var(--sidebar);
-		opacity: 0;
-		transition: opacity var(--t-fast) var(--ease-out);
-	}
-	.collapsed .count-dot {
-		opacity: 1;
 	}
 	/* Rows (design.md, "Navigator"): 28px, 8px side padding, a 16px icon,
 	   --r-md; the selected row has a --surface2 fill and --text, inset 8px

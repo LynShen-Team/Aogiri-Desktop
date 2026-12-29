@@ -171,6 +171,15 @@ const chat = {
 		effortReset: '恢复默认强度',
 		effortDefault: '默认',
 		effortAuto: '自动',
+		effortDesc: {
+			none: '关闭深度思考，最快响应',
+			low: '轻量推理，适合简单问答与快改',
+			medium: '速度与推理质量均衡',
+			high: '深度思考，适合复杂编码与排查',
+			max: '极限思考深度，攻克高难度任务',
+			default: '沿用模型提供商的默认思考配置',
+			auto: '由当前智能体按任务复杂度自动调节'
+		},
 		ultracodeDesc: '每个任务都编排多个子智能体，消耗显著增加',
 		fastLabel: 'Fast 模式',
 		fastDesc: '更快的输出速度，按更高价格计费',
@@ -893,6 +902,15 @@ const chat = {
 		effortReset: 'Reset to default effort',
 		effortDefault: 'Default',
 		effortAuto: 'Auto',
+		effortDesc: {
+			none: 'Fastest replies with extended thinking off',
+			low: 'Light reasoning for quick questions and small edits',
+			medium: 'Balanced speed and reasoning quality',
+			high: 'Deeper reasoning for complex coding and debugging',
+			max: 'Maximum thinking depth for the hardest tasks',
+			default: 'Use the provider’s default thinking setting',
+			auto: 'Let the agent adapt depth per task'
+		},
 		ultracodeDesc: 'Orchestrates subagents on every task; uses far more tokens',
 		fastLabel: 'Fast mode',
 		fastDesc: 'Faster output, billed at a higher rate',
