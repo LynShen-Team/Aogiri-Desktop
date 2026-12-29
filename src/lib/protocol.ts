@@ -727,6 +727,10 @@ export type LynShenModel = {
 	display_name?: string;
 	/** The window range through each of the account's groups, by group id. */
 	group_context_windows?: Record<string, { context_window: number; max_context_window: number }>;
+	/** Gateway routing state for this key (from /api/desktop/oauth/models). */
+	routing_status?: string;
+	/** Channels/providers the key may route this model through (from /api/desktop/oauth/models). */
+	providers?: MonoizeRoute[];
 };
 export async function fetchLynShenModels(): Promise<LynShenModel[]> {
 	const v = await invoke<{ data?: LynShenModel[] }>('fetch_lynshen_models');

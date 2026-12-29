@@ -195,10 +195,10 @@ try {
       const cp = await browser.newPage({viewport: {width: 1320, height: 880}});
       cp.on('pageerror', (e) => errors.push(e.message));
       await cp.goto(base + '?shell&claudeChat');
-      const modelBtn = cp.locator('.composer-wrap .fbtn.model');
-      await expect(modelBtn).toBeVisible({timeout: 60000});
-      await modelBtn.click();
-      const carry = cp.getByRole('button', {name: '在 LynShen 上继续这段对话'});
+      const agentBtn = cp.locator('.composer-wrap .fbtn.agent-btn');
+      await expect(agentBtn).toBeVisible({timeout: 60000});
+      await agentBtn.click();
+      const carry = cp.getByRole('menuitem', {name: '在 LynShen 上继续这段对话'});
       await expect(carry).toBeVisible();
       await carry.click();
       await expect(cp.getByText('在 LynShen 上继续？')).toBeVisible();
@@ -2542,7 +2542,7 @@ try {
   const ring = page.locator('.composer-wrap .ctxwrap .ring-btn');
   await expect(ring).toHaveAttribute('aria-label', '上下文容量 0/92.2万');
   await page.locator('.composer-wrap .fbtn.model').click();
-  await page.locator('.pop.mm .mline').filter({ hasText: 'DeepSeek V4.1 Flash' }).first().click();
+  await page.locator('.pop.mm .urow').filter({ hasText: 'DeepSeek V4.1 Flash' }).first().click();
   await expect(page.locator('.composer-wrap .fbtn.model')).toHaveText('DeepSeek V4.1 Flash');
   await expect(ring).toHaveAttribute('aria-label', '上下文容量 0/40万');
   await page.evaluate(() => localStorage.removeItem('lynshen-backend-profiles'));
@@ -3125,7 +3125,7 @@ try {
   {
     const pp = await browser.newPage({viewport:{width:1280,height:820}});
     pp.on('pageerror', e => errors.push(e.message));
-    const mrow = (scope, name) => scope.locator('.mline').filter({has: scope.page().getByText(name, {exact: true})});
+    const mrow = (scope, name) => scope.locator('.urow').filter({has: scope.page().getByText(name, {exact: true})});
     const puts = () => pp.evaluate(() => window.__calls.filter((c) => c.command === 'monoize_set_plan_funding').map((c) => c.args.funding));
     // The trial's card shows on the first page of this context only.
     const answerTrialCard = async () => {
@@ -3181,9 +3181,9 @@ try {
     await expect(outside.locator('.foot button')).toHaveText(['换个模型', '改用余额继续', '原始信息']);
     await outside.getByRole('button',{name:'换个模型'}).click();
     const quick = pp.locator('.pop.mm .qs');
-    await expect(mrow(quick, 'Claude Opus 5.5').locator('.aside')).toHaveText('套餐外');
     await expect(mrow(quick, 'Claude Opus 5.5')).toHaveClass(/outside/);
-    await expect(mrow(quick, 'GLM-5.3').locator('.aside')).toHaveText('套餐内');
+    await expect(mrow(quick, 'Claude Opus 5.5').locator('.ufacet')).toHaveText('套餐外');
+    await expect(mrow(quick, 'GLM-5.3').locator('.ufacet')).toHaveText('套餐内');
     await pp.keyboard.press('Escape');
     // The windows follow the work: a request of the session reads the plan
     // again (once for a burst), not a timer.
@@ -3196,7 +3196,7 @@ try {
     await pp.goto(base + '?shell&empty&models&trial&noclaimswitch');
     await answerTrialCard();
     await pp.locator('.fbtn.model').click();
-    await expect(quick.locator('.mline').first()).toBeVisible();
+    await expect(quick.locator('.urow').first()).toBeVisible();
     await expect(quick.getByText(/套餐内|套餐外/)).toHaveCount(0);
     await expect(pp.locator('.fbtn.payer')).toHaveText('余额支付');
     await pp.close();
@@ -3608,6 +3608,7 @@ try {
   // folded versions, an unavailable model, and a long name that wraps.
   // A model row by its full name.
   const row = (scope, name) => scope.locator('.mline').filter({has: scope.page().getByText(name, {exact: true})});
+  const urow = (scope, name) => scope.locator('.urow').filter({has: scope.page().getByText(name, {exact: true})});
   const cutOff = (loc) => loc.evaluate((el) => el.scrollWidth > el.clientWidth + 1 || getComputedStyle(el).textOverflow === 'ellipsis' && getComputedStyle(el).whiteSpace === 'nowrap');
   const solid = async (loc, what) => {
     const fill = await loc.evaluate((el) => getComputedStyle(el).backgroundColor);
@@ -3624,36 +3625,34 @@ try {
     const quick = mp.locator('.pop.mm .qs');
     await solid(mp.locator('.pop.mm'), `${theme}: the model menu`);
     // The model in use, then the plan's picks (a trial: what it pays for
-    // first); an unavailable model and an image model are not offered.
-    await expect(quick.locator('.head')).toHaveText(['最近使用', '推荐']);
-    await expect(quick.locator('.mline .name')).toHaveText(['DeepSeek V4.1 Flash', 'GLM-5.3', 'Kimi K3', 'Auto', 'Claude Opus 5.5', 'Claude Sonnet 5.5 (1M context, extended thinking)', 'GPT-6 Sol']);
-    await expect(row(quick, 'GLM-5.3').locator('.aside')).toHaveText('套餐内');
-    await expect(row(quick, 'Claude Sonnet 5.5 (1M context, extended thinking)').locator('.aside')).toHaveText('不稳定');
-    await expect(row(quick, 'Claude Sonnet 5.5 (1M context, extended thinking)').locator('.dot')).toHaveCount(1);
+    // first); an unavailable model and an image model are not offered in 常用.
+    await expect(quick.locator('.urow .uname')).toHaveText(['DeepSeek V4.1 Flash', 'GLM-5.3', 'Kimi K3', 'Auto', 'Claude Opus 5.5', 'Claude Sonnet 5.5 (1M context, extended thinking)', 'GPT-6 Sol']);
+    await expect(urow(quick, 'GLM-5.3').locator('.ufacet')).toHaveText('套餐内');
+    await expect(urow(quick, 'Claude Sonnet 5.5 (1M context, extended thinking)').locator('.ufacet')).toHaveText('不稳定');
+    await expect(urow(quick, 'Claude Sonnet 5.5 (1M context, extended thinking)').locator('.dot')).toHaveCount(1);
     // The long name stays on its line (never broken mid-word; an ellipsis,
     // the whole name on hover): the row is as tall as the others, nothing
     // runs under the check.
-    const long = row(quick, 'Claude Sonnet 5.5 (1M context, extended thinking)');
-    const [nameBox, checkBox, longBox, shortBox] = await Promise.all([long.locator('.name').boundingBox(), long.locator('.pop-check').boundingBox(), long.boundingBox(), row(quick, 'GLM-5.3').boundingBox()]);
+    const long = urow(quick, 'Claude Sonnet 5.5 (1M context, extended thinking)');
+    const [nameBox, checkBox, longBox, shortBox] = await Promise.all([long.locator('.uname').boundingBox(), long.locator('.uchk').boundingBox(), long.boundingBox(), urow(quick, 'GLM-5.3').boundingBox()]);
     assert.ok(nameBox.x + nameBox.width <= checkBox.x, `${theme}: the long name runs under the check`);
     assert.equal(Math.round(longBox.height), Math.round(shortBox.height), `${theme}: the long name's row is taller than the others`);
     assert.ok((await long.getAttribute('title')).startsWith('Claude Sonnet 5.5 (1M context, extended thinking)'), `${theme}: the whole name is not on hover`);
     // Keys: the search field has the focus; the arrows move, ⌘D pins, Enter picks.
     await expect(quick.locator('input')).toBeFocused();
-    await expect(quick.locator('.mline.sel .name')).toHaveText('DeepSeek V4.1 Flash');
+    await expect(quick.locator('.urow.sel .uname')).toHaveText('DeepSeek V4.1 Flash');
     await mp.keyboard.press('ArrowDown');
     await mp.keyboard.press('ArrowDown');
-    await expect(quick.locator('.mline.sel .name')).toHaveText('Kimi K3');
+    await expect(quick.locator('.urow.sel .uname')).toHaveText('Kimi K3');
     await mp.keyboard.press('ControlOrMeta+d');
-    await expect(quick.locator('.head')).toHaveText(['收藏', '最近使用', '推荐']);
-    await expect(quick.locator('.mline').first().locator('.name')).toHaveText('Kimi K3');
-    await expect(quick.locator('.mline.sel .name')).toHaveText('Kimi K3');
+    await expect(quick.locator('.urow').first().locator('.uname')).toHaveText('Kimi K3');
+    await expect(quick.locator('.urow.sel .uname')).toHaveText('Kimi K3');
     await mp.keyboard.press('Enter');
     await expect(mp.locator('.pop.mm')).toHaveCount(0);
-    await expect(mp.locator('.fbtn.model.pending')).toHaveCount(1);
+    await expect(mp.locator('.fbtn.model')).toHaveText('Kimi K3');
     assert.deepEqual(await mp.evaluate(() => JSON.parse(localStorage.getItem('lynshen-model-picks'))), {favorites: ['monoize::kimi-k3'], recent: ['monoize::kimi-k3']});
     // An input method: nothing moves while it composes (its Enter picks
-    // nothing); the browser opens with the finished text.
+    // nothing); results filter inline on compositionend.
     await mp.locator('.fbtn.model').click();
     const qi = mp.locator('.pop.mm .qs input');
     const compose = (loc, text, done) => loc.evaluate((el, [text, done]) => {
@@ -3669,28 +3668,18 @@ try {
     }, [text, done]);
     await compose(qi, 'kan', '');
     await expect(mp.locator('.pop.mm')).toHaveCount(1);
-    await expect(mp.locator('.mb')).toHaveCount(0);
     await compose(qi, 'kantu', '看图');
-    const ime = mp.locator('.mb');
-    await expect(ime.locator('input')).toHaveValue('看图');
-    await expect(ime.locator('.mline .name')).toContainText(['Kimi K3']);
-    await expect(row(ime, 'GLM-5.3')).toHaveCount(0);
-    await compose(ime.locator('input'), 'guo', '');
-    await expect(ime.locator('.empty')).toHaveCount(0);
-    await expect(row(ime, 'Kimi K3')).toHaveCount(1);
-    await compose(ime.locator('input'), 'guochan', '国产');
-    await expect(row(ime, 'GLM-5.3')).toHaveCount(1);
-    await mp.keyboard.press('Escape');
-    await expect(ime).toHaveCount(0);
-    // Typing opens the full browser with the text.
-    await mp.locator('.fbtn.model').click();
-    await mp.keyboard.type('opus');
-    const dlg = mp.locator('.mb');
-    await expect(dlg.locator('input')).toBeFocused();
-    await expect(dlg.locator('input')).toHaveValue('opus');
-    await mp.mouse.move(5, 5);
-    await expect(dlg.locator('.mline .name')).toHaveText(['Claude Opus 5.5', 'Claude Opus 5', 'Claude Opus 4.8']);
-    await solid(dlg, `${theme}: the model browser`);
+    await expect(qi).toHaveValue('看图');
+    await expect(quick.locator('.urow .uname')).toContainText(['Kimi K3']);
+    await expect(urow(quick, 'GLM-5.3')).toHaveCount(0);
+    await compose(qi, 'guo', '');
+    await expect(quick.locator('.empty')).toHaveCount(0);
+    await expect(urow(quick, 'Kimi K3')).toHaveCount(1);
+    await compose(qi, 'guochan', '国产');
+    await expect(urow(quick, 'GLM-5.3')).toHaveCount(1);
+    // Inline search queries.
+    await qi.fill('opus');
+    await expect(quick.locator('.urow .uname')).toHaveText(['Claude Opus 5.5', 'Claude Opus 5', 'Claude Opus 4.8']);
     for (const [query, names] of [
       ['opus 4.8', ['Claude Opus 4.8']],
       ['能看图的国产模型', ['Kimi K3']],
@@ -3699,43 +3688,38 @@ try {
       ['DeepSeek-V4.1-Flash', ['DeepSeek V4.1 Flash']],
       ['便宜 国产', ['DeepSeek V4.1 Flash', 'DeepSeek V4 Pro', 'GLM-5.3', 'GLM-5.3 Flash']]
     ]) {
-      await dlg.locator('input').fill(query);
-      await expect(dlg.locator('.mline .name'), query).toHaveText(names);
+      await qi.fill(query);
+      await expect(quick.locator('.urow .uname'), query).toHaveText(names);
     }
-    await dlg.locator('input').fill('没有这种模型');
-    await expect(dlg.locator('.empty')).toHaveText('没有匹配的模型');
-    // No query: vendor sections (a trial: domestic first), older versions folded.
-    await dlg.locator('input').fill('');
-    await expect(dlg.locator('.vhead .vname')).toHaveText(['DeepSeek', '智谱', 'Kimi', 'LynShen', 'Anthropic', 'OpenAI', 'Google', '其他']);
-    await expect(row(dlg, 'Claude Opus 4.8')).toHaveCount(0);
-    const opus = row(dlg, 'Claude Opus 5.5');
-    await opus.hover();
-    await mp.keyboard.press('ArrowRight');
-    await expect(dlg.locator('.mline.folded .name')).toHaveText(['Claude Opus 5', 'Claude Opus 4.8']);
-    await expect(dlg.locator('.more.sel, .mline.sel')).toHaveCount(1);
-    await mp.keyboard.press('ArrowLeft');
-    await expect(dlg.locator('.mline.folded')).toHaveCount(0);
-    await expect(dlg.locator('.more.sel .pop-label')).toHaveText('更多版本 · 2');
-    // The long name in the browser: one row, full text.
-    assert.equal(await cutOff(row(dlg, 'Claude Sonnet 5.5 (1M context, extended thinking)').locator('.name')), false, `${theme}: the long name is cut in the browser`);
-    await expect(row(dlg, 'Claude Sonnet 5.5 (1M context, extended thinking)').locator('.facts')).toHaveText('不稳定 · 套餐外，余额模式可用 · 1M 上下文 · ¥21.3 / ¥107 每百万 · 看图 · 思考');
+    await qi.fill('没有这种模型');
+    await expect(quick.locator('.empty')).toHaveText('没有匹配的模型');
+    // No query + 全部 tab: vendor sections (a trial: domestic first), older versions folded.
+    await qi.fill('');
+    await quick.getByRole('tab', {name: '全部'}).click();
+    await expect(quick.locator('.vhead')).toHaveText(['DeepSeek', '智谱', 'Kimi', 'LynShen', 'Anthropic', 'OpenAI', 'Google', '其他']);
+    await expect(urow(quick, 'Claude Opus 4.8')).toHaveCount(0);
+    const more = quick.locator('.urow.more').filter({hasText: '更多版本 · 2'});
+    await more.click();
+    await expect(quick.locator('.urow.folded .uname')).toHaveText(['Claude Opus 5', 'Claude Opus 4.8']);
+    await quick.locator('.urow.more').filter({hasText: '收起旧版本'}).click();
+    await expect(quick.locator('.urow.folded')).toHaveCount(0);
     // An unavailable model: after the working ones, its dot, picked after a confirmation.
-    const openai = await dlg.locator('.mline').evaluateAll((rows) => rows.map((r) => r.querySelector('.name').textContent).filter((n) => /^GPT/.test(n)));
+    const openai = await quick.locator('.urow').evaluateAll((rows) => rows.map((r) => r.querySelector('.uname')?.textContent).filter((n) => n && /^GPT/.test(n)));
     // A chat picker lists no image model (GPT Image 2).
     assert.deepEqual(openai, ['GPT-6 Sol', 'GPT-6.1 Sol', 'GPT-5.5']);
-    const down = row(dlg, 'GPT-6.1 Sol');
+    const down = urow(quick, 'GPT-6.1 Sol');
     await expect(down.locator('.dot.err')).toHaveCount(1);
-    await expect(down.locator('.facts')).toContainText('暂不可用');
+    await expect(down).toHaveAttribute('title', /暂不可用/);
     await down.click();
     await expect(mp.getByText('这个模型暂不可用')).toBeVisible();
     await mp.getByRole('button',{name:'仍然使用'}).click();
-    await expect(dlg).toHaveCount(0);
+    await expect(mp.locator('.pop.mm')).toHaveCount(0);
     assert.equal(await mp.evaluate(() => JSON.parse(localStorage.getItem('lynshen-model-picks')).recent[0]), 'monoize::gpt-6.1-sol');
     await mp.close();
   }
-  // 全部模型 on an account whose groups name a model twice: the catalog's id
+  // 全部 tab on an account whose groups name a model twice: the catalog's id
   // in some, the vendor-prefixed alias in others (catalogSample.ts:
-  // ZhipuAi/GLM-5.3 and glm-5.3, MoonshotAi/Kimi-K3 and kimi-k3). The browser
+  // ZhipuAi/GLM-5.3 and glm-5.3, MoonshotAi/Kimi-K3 and kimi-k3). The list
   // opens with one row per model, every line once (0.8.0 to 0.11.9 showed
   // 这个对话显示出错了 here: Svelte's each_key_duplicate), and a pick is kept
   // under the catalog's id.
@@ -3746,18 +3730,18 @@ try {
     await mp.goto(base + '?shell&models');
     await expect(mp.locator('.fbtn.model')).toHaveText('DeepSeek V4.1 Flash', {timeout:30000});
     await mp.locator('.fbtn.model').click();
-    await mp.getByRole('option', {name:/全部模型/}).click();
-    const dlg = mp.locator('.mb');
-    await expect(dlg.locator('.vhead .vname')).toHaveText(['DeepSeek', '智谱', 'Kimi', 'LynShen', 'Anthropic', 'OpenAI', 'Google', '其他']);
-    await expect(row(dlg, 'GLM-5.3')).toHaveCount(1);
-    await expect(row(dlg, 'Kimi K3')).toHaveCount(1);
-    const lineIds = await dlg.locator('[role=option]').evaluateAll((els) => els.map((el) => el.id));
-    assert.equal(new Set(lineIds).size, lineIds.length, `a line of the model browser twice: ${lineIds.join(' ')}`);
-    await dlg.locator('input').fill('zhipuai');
-    await expect(dlg.locator('.mline .name')).toHaveText(['GLM-5.3', 'GLM-5.3 Flash']);
-    await row(dlg, 'GLM-5.3').click();
-    await expect(dlg).toHaveCount(0);
-    await expect(mp.locator('.fbtn.model.pending')).toHaveCount(1);
+    const quick = mp.locator('.pop.mm .qs');
+    await quick.getByRole('tab', {name: '全部'}).click();
+    await expect(quick.locator('.vhead')).toHaveText(['DeepSeek', '智谱', 'Kimi', 'LynShen', 'Anthropic', 'OpenAI', 'Google', '其他']);
+    await expect(urow(quick, 'GLM-5.3')).toHaveCount(1);
+    await expect(urow(quick, 'Kimi K3')).toHaveCount(1);
+    const lineIds = await quick.locator('[role=option]').evaluateAll((els) => els.map((el) => el.id));
+    assert.equal(new Set(lineIds).size, lineIds.length, `a line of the model list twice: ${lineIds.join(' ')}`);
+    await quick.locator('input').fill('zhipuai');
+    await expect(quick.locator('.urow .uname')).toHaveText(['GLM-5.3', 'GLM-5.3 Flash']);
+    await urow(quick, 'GLM-5.3').click();
+    await expect(mp.locator('.pop.mm')).toHaveCount(0);
+    await expect(mp.locator('.fbtn.model')).toHaveText('GLM-5.3');
     assert.equal(await mp.evaluate(() => JSON.parse(localStorage.getItem('lynshen-model-picks')).recent[0]), 'monoize::glm-5.3');
     assert.deepEqual(thrown, []);
     await mp.close();
@@ -3770,16 +3754,16 @@ try {
     await mp.goto(base + '?shell&models=old');
     await expect(mp.locator('.fbtn.model')).toHaveText('DeepSeek V4.1 Flash', {timeout:30000});
     await mp.locator('.fbtn.model').click();
-    await expect(mp.locator('.qs .mline').first().locator('.name')).toHaveText('DeepSeek V4.1 Flash');
-    await mp.getByRole('option', {name:/全部模型/}).click();
-    const dlg = mp.locator('.mb');
-    await expect(dlg.locator('.vhead .vname').first()).toHaveText('LynShen');
-    await expect(row(dlg, 'Claude Opus 5.5')).toHaveCount(1);
-    await expect(row(dlg, 'Claude Opus 4.8')).toHaveCount(0);
-    await expect(dlg.getByText(/¥|套餐内|不稳定|暂不可用/)).toHaveCount(0);
+    const quick = mp.locator('.pop.mm .qs');
+    await expect(quick.locator('.urow').first().locator('.uname')).toHaveText('DeepSeek V4.1 Flash');
+    await quick.getByRole('tab', {name: '全部'}).click();
+    await expect(quick.locator('.vhead').first()).toHaveText('LynShen');
+    await expect(urow(quick, 'Claude Opus 5.5')).toHaveCount(1);
+    await expect(urow(quick, 'Claude Opus 4.8')).toHaveCount(0);
+    await expect(quick.getByText(/¥|套餐内|不稳定|暂不可用/)).toHaveCount(0);
     // Two spellings of one model are one row.
-    await dlg.locator('input').fill('v4.1');
-    await expect(dlg.locator('.mline .name')).toHaveText(['DeepSeek V4.1 Flash']);
+    await quick.locator('input').fill('v4.1');
+    await expect(quick.locator('.urow .uname')).toHaveText(['DeepSeek V4.1 Flash']);
     await mp.close();
   }
   // Settings → 模型与推理: the same pickers; the image model's lists only
@@ -5022,16 +5006,18 @@ try {
     assert.equal(await page.evaluate(() => JSON.stringify(window.__shellStore.allSessions.find((x) => x.id === window.__shellSession).acpAgent)), JSON.stringify({id: 'pi', name: 'Pi', builtin: true, noApprovals: true}));
     await expect(page.locator('.fbtn.noappr')).toHaveCount(0); // known once the agent reports it
 
-    // The model menu's agent switch: the agents that start, then the
-    // built-ins that cannot under 未安装, muted, in one grid.
+    // The agent menu's switch: native tab first, then ACP tab with ready
+    // agents and the collapsed unavailable built-in toggle.
     await page.goto(base + `?shell&models&draft&${B11}`);
-    await page.locator('.fbtn.model').click({timeout: 60000});
-    const agents = page.locator('.pop.mm .agents');
-    await expect(agents.locator('.agent:not(.miss) .aname')).toHaveText(['LynShen', 'OpenCode', 'Pi'], {timeout: 30000});
-    await expect(agents.locator('.agroup')).toHaveText('未安装');
-    await expect(agents.locator('.agent.miss .aname')).toHaveText(['oh-my-pi']);
-    await expect(agents.locator('.agent.miss')).toBeDisabled();
-    await shot(page, 'model-menu-agents', page.locator('.pop.mm'));
+    await page.locator('.fbtn.agent-btn').click({timeout: 60000});
+    const am = page.locator('.pop.am');
+    await expect(am.locator('.am-row .am-name')).toHaveText(['LynShen'], {timeout: 30000});
+    await am.getByRole('tab', {name: 'ACP'}).click();
+    await expect(am.locator('.am-row:not(.miss) .am-name')).toHaveText(['OpenCode', 'Pi'], {timeout: 30000});
+    await am.locator('.am-toggle').click();
+    await expect(am.locator('.am-row.miss .am-name')).toHaveText(['oh-my-pi']);
+    await expect(am.locator('.am-row.miss')).toBeDisabled();
+    await shot(page, 'model-menu-agents', am);
     await page.keyboard.press('Escape');
 
     // D28 + D37: an ACP session's own settings and its unset effort.

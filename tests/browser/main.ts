@@ -171,12 +171,94 @@ Object.assign(window, {
       if (command === 'monoize_session' && accountLatency) await new Promise((r) => setTimeout(r, accountLatency));
       if (command === 'monoize_session' && loggedIn && avatarUrl) return {logged_in: true, session: {user: {username: 'Test user', avatar_url: avatarUrl}}};
       if (modelsMode != null) {
+        const w = window as any;
+        const withChannels = params0.has('channels');
+        const channelRoutes: Record<string, { id: string; name: string; group: string; account_class: string }[]> = {
+          'claude-opus-5-5': [
+            { id: 'p-ant-official', name: '官方直连', group: '官方', account_class: 'official' },
+            { id: 'p-aws-opus', name: 'AWS Bedrock', group: '云厂商', account_class: 'enterprise' },
+            { id: 'p-ant-relay', name: '稳定中转', group: '中转', account_class: 'private' }
+          ],
+          'claude-sonnet-5-5': [
+            { id: 'p-ant-official', name: '官方直连', group: '官方', account_class: 'official' },
+            { id: 'p-aws-sonnet', name: 'AWS Bedrock', group: '云厂商', account_class: 'enterprise' },
+            { id: 'p-ant-relay', name: '稳定中转', group: '中转', account_class: 'private' }
+          ],
+          'gpt-6.1-sol': [
+            { id: 'p-oai-official', name: '官方直连', group: '官方', account_class: 'official' },
+            { id: 'p-azure-gpt', name: 'Azure 渠道', group: '云厂商', account_class: 'enterprise' },
+            { id: 'p-gpt-lab', name: '新科研', group: '代理', account_class: 'private' }
+          ],
+          'gpt-6-sol': [
+            { id: 'p-oai-official', name: '官方直连', group: '官方', account_class: 'official' },
+            { id: 'p-azure-gpt', name: 'Azure 渠道', group: '云厂商', account_class: 'enterprise' }
+          ],
+          'gemini-3.5-pro': [
+            { id: 'p-gcp-official', name: '官方直连', group: '官方', account_class: 'official' },
+            { id: 'p-gcp-relay', name: '稳定中转', group: '中转', account_class: 'private' }
+          ],
+          'deepseek-v4.1-flash': [
+            { id: 'p-ds-agent', name: '代理', group: '代理', account_class: 'private' },
+            { id: 'p-ds-lab', name: '新科研', group: '代理', account_class: 'private' },
+            { id: 'p-ds-cn', name: '国模直连', group: '国内', account_class: 'standard' }
+          ],
+          'glm-5.3': [
+            { id: 'p-glm-cn', name: '国模直连', group: '国内', account_class: 'standard' },
+            { id: 'p-glm-agent', name: '代理', group: '代理', account_class: 'private' }
+          ],
+          'kimi-k3': [
+            { id: 'p-kimi-cn', name: '国模直连', group: '国内', account_class: 'standard' },
+            { id: 'p-kimi-lab', name: '新科研', group: '代理', account_class: 'private' }
+          ]
+        };
+        const catalogMeta = (id: string) =>
+          SAMPLE_CATALOG.models.find((m) => m.id.toLowerCase() === id.toLowerCase() || (m.aliases ?? []).some((a) => a.toLowerCase() === id.toLowerCase()));
+        w.__mockGatewayModels ??= SAMPLE_PLAIN_IDS.map((id) => {
+          const meta = catalogMeta(id);
+          return {
+            id,
+            routing_status: 'ready',
+            ...(meta?.capabilities.context_window ? { context_window: meta.capabilities.context_window } : {}),
+            ...(withChannels && channelRoutes[id] ? { providers: channelRoutes[id] } : {})
+          };
+        });
+        w.__addMockModel ??= (id: string, opts: { context_window?: number; providers?: any[]; display_name?: string; routing_status?: string } = {}) => {
+          if (!w.__mockGatewayModels.some((m: any) => m.id === id)) {
+            w.__mockGatewayModels = [
+              ...w.__mockGatewayModels,
+              {
+                id,
+                routing_status: opts.routing_status ?? 'ready',
+                ...(opts.context_window ? { context_window: opts.context_window } : {}),
+                ...(opts.display_name ? { display_name: opts.display_name } : {}),
+                ...(opts.providers ? { providers: opts.providers } : {})
+              }
+            ];
+          }
+          return w.__mockGatewayModels;
+        };
+        w.__mockConfig ??= {
+          provider: 'monoize',
+          model: 'deepseek-v4.1-flash',
+          models: SAMPLE_PLAIN_IDS.map((name) => ({name})),
+          lynshen_models: SAMPLE_PLAIN_IDS.map((name) => ({name})),
+          lynshen_models_seen: [...SAMPLE_PLAIN_IDS],
+          compact_model: 'glm-5.3-flash',
+          image_model: 'gpt-image-2',
+          monoize_providers: {}
+        };
         if (command === 'monoize_model_catalog') {
           if (modelsMode === 'old') throw JSON.stringify({status: 404, code: null, message: 'Not Found'});
           return SAMPLE_CATALOG;
         }
-        if (command === 'fetch_monoize_models') return {data: SAMPLE_PLAIN_IDS.map((id) => ({id, routing_status: 'ready'}))};
-        if (command === 'read_config') return {provider: 'monoize', model: 'deepseek-v4.1-flash', models: SAMPLE_PLAIN_IDS.map((name) => ({name})), compact_model: 'glm-5.3-flash', image_model: 'gpt-image-2'};
+        if (command === 'fetch_monoize_models' || command === 'fetch_lynshen_models') {
+          return {data: JSON.parse(JSON.stringify(w.__mockGatewayModels))};
+        }
+        if (command === 'read_config') return JSON.parse(JSON.stringify(w.__mockConfig));
+        if (command === 'write_config') {
+          Object.assign(w.__mockConfig, args?.patch ?? {});
+          return null;
+        }
         if (command === 'read_auth_providers') return ['monoize'];
       }
       if (inviteMode) {
@@ -298,7 +380,11 @@ Object.assign(window, {
           {id: 'claude', present: false, detail: '', plan: {kind: 'run', program: '', args: []}},
           {id: 'codex', present: false, detail: '', plan: {kind: 'run', program: '', args: []}}
         ];
-        case 'check_backend': return args.backend === 'lynshen' ? {found: true, version: '0.6.0'} : {found: false};
+        case 'check_backend':
+          if (params0.has('multiAgent') && ['lynshen', 'claude', 'codex'].includes(args.backend)) {
+            return { found: true, version: args.backend === 'lynshen' ? '0.8.21' : '2.1.0', signed_in: true };
+          }
+          return args.backend === 'lynshen' ? {found: true, version: '0.6.0'} : {found: false};
         case 'fetch_monoize_models': return {data:[]};
         case 'monoize_model_catalog': throw JSON.stringify({status: 404, code: null, message: 'Not Found'});
         case 'provider_oauth_start': return 'attempt-1';
@@ -317,7 +403,14 @@ Object.assign(window, {
         case 'diagnostic_logs': return [];
         // No ACP agent registered (the app's command answers a list; the
         // model menu lists the agents to switch to).
-        case 'acp_agents_list': return [];
+        case 'acp_agents_list':
+          return params0.has('multiAgent')
+            ? [
+                { id: 'opencode', name: 'OpenCode', command: 'opencode', args: ['acp'] },
+                { id: 'dsh', name: 'DeepSeek Harness', command: 'dsh', args: ['acp'] },
+                { id: 'antigravity', name: 'Antigravity', command: 'antigravity', args: ['acp'] }
+              ]
+            : [];
         // ?avatar: the account's avatar as the app kept it (account_avatar.rs);
         // an upload answers the gateway's user and the picture it sent.
         case 'monoize_avatar_cached': return new URL(location.href).searchParams.has('avatar') ? {url: '/api/desktop/oauth/avatars/a1', data_url: KEPT_AVATAR} : null;

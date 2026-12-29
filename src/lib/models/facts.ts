@@ -65,6 +65,38 @@ export function shortFactsOf(item: PickItem, o: FactsOptions): string[] {
 	return item.context ? [fmtContext(item.context)] : [];
 }
 
+/** Concise browser row badge: status if unhealthy, else plan inclusion, else compact price. */
+export function primaryBadgeOf(item: PickItem, o: FactsOptions): { text: string; tone: 'ok' | 'warn' | 'err' | 'muted' } | null {
+	if (item.health === 'down') return { text: t('models.health.down'), tone: 'err' };
+	if (item.health === 'degraded') return { text: t('models.health.degraded'), tone: 'warn' };
+	if (o.bucket !== 'balance') {
+		if (item.inPlan) return { text: t('models.inPlan'), tone: 'ok' };
+		if (o.bucket === 'plan' && item.inPlan === false) return { text: t('models.outOfPlanShort'), tone: 'muted' };
+	}
+	const price = priceText(item.price, o.currency, o.cnyPerUsd);
+	return price ? { text: price, tone: 'muted' } : null;
+}
+
+/** Calm second line for the redesigned ModelBrowser (at most 3 segments, no duplicate badge text). */
+export function factsBrowserOf(item: PickItem, o: FactsOptions): string[] {
+	const parts: string[] = [];
+	const badge = primaryBadgeOf(item, o);
+	if (item.autoTarget) parts.push(t('models.autoTarget', { name: o.nameOf?.(item.autoTarget) ?? item.autoTarget }));
+	if (item.context) parts.push(fmtContext(item.context));
+	const price = priceText(item.price, o.currency, o.cnyPerUsd);
+	if (price && badge?.text !== price) parts.push(t('models.price', { price }));
+	const caps: string[] = [];
+	if (item.drawsImages) caps.push(t('models.draws'));
+	else {
+		if (item.vision) caps.push(t('models.vision'));
+		if (item.reasoning) caps.push(t('models.reasoning'));
+	}
+	if (caps.length) parts.push(caps.join('/'));
+	else if (item.note) parts.push(item.note);
+	else if (item.providerName) parts.push(item.providerName);
+	return parts.slice(0, 3);
+}
+
 /** The row's tooltip: the id sent, and what the price means. */
 export function tipOf(item: PickItem): string {
 	const lines = [item.id];

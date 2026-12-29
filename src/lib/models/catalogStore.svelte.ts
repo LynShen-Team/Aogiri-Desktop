@@ -8,7 +8,7 @@ import { fetchModelCatalog, GatewayError } from '$lib/protocol';
 import { catalogIndex, parseCatalog, type CatalogModel, type GatewayCatalog } from './gatewayCatalog';
 
 const STORAGE_KEY = 'lynshen-model-catalog';
-const FRESH_MS = 60_000;
+const FRESH_MS = 15_000;
 
 class GatewayCatalogStore {
 	/** The last catalog read; null before one, or from a gateway without it. */

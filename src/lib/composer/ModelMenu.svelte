@@ -10,16 +10,12 @@
 	import QuickSwitcher from '$lib/models/QuickSwitcher.svelte';
 	import ModelBrowser from '$lib/models/ModelBrowser.svelte';
 	import { itemsFromRows } from '$lib/models/items';
+	import { isGateway } from '$lib/models/catalog';
 	import { gatewayCatalog } from '$lib/models/catalogStore.svelte';
 	import { factsOptions, onTrial, refreshCatalog } from '$lib/models/pickerState.svelte';
 	import { pick } from '$lib/models/pick';
 	import type { PickItem } from '$lib/models/catalog';
-	import { acpAgentsList, checkBackend, type AcpAgent } from '$lib/protocol';
-	import { loadBackendSettings, versionLabel } from '$lib/backends/settings';
-	import { isOpencodeAgent } from '$lib/backends/acp-agents';
-	import { CAPS, NATIVE_BACKEND_IDS, BACKEND_LABELS, type AcpAgentRef, type BackendId } from '$lib/backends';
-	import { builtinAgents, builtinNote, builtinRef, confirmNoApprovals, loadBuiltinAgents, type AcpBuiltin } from '$lib/acpBuiltins.svelte';
-	import { agentChips } from './agentChips';
+	import { BACKEND_LABELS, type AcpAgentRef, type BackendId } from '$lib/backends';
 	import Segmented from '$lib/ui/Segmented.svelte';
 	import Select from '$lib/ui/Select.svelte';
 	import Switch from '$lib/ui/Switch.svelte';
@@ -59,7 +55,6 @@
 		onBackend,
 		onSessionOption,
 		onRefreshModels,
-		onContinueOnLynShen,
 		gateway = null,
 		eggModel = null
 	}: {
@@ -83,9 +78,6 @@
 		onSessionOption?: (id: string, value: string | boolean) => void;
 		/** Re-request the model catalog (after an agent switch). */
 		onRefreshModels: () => void;
-		/** A Claude Code / Codex conversation that has started: continue it in
-		 *  a new LynShen conversation (ticket #40). */
-		onContinueOnLynShen?: () => void;
 		/** An OpenCode session: whether it runs on the LynShen gateway (null:
 		 *  no gateway switch here). */
 		gateway?: boolean | null;
@@ -103,17 +95,33 @@
 	);
 
 	// Opens above the model button, right edges aligned (the button sits at the
-	// right of the composer); below it when there is no room above.
+	// right of the composer). Direction is chosen once on open and locked so
+	// switching tabs or opening filters never flips the popover downward.
 	let popEl = $state<HTMLDivElement>();
-	let popTop = $state(0);
+	let placement = $state<'above' | 'below' | null>(null);
+	let popTop = $state<number | null>(null);
+	let popBottom = $state<number | null>(null);
 	let popLeft = $state(0);
+	let popMaxHeight = $state(460);
 	function position() {
 		if (!anchor || !popEl) return;
 		const r = anchor.getBoundingClientRect();
 		const margin = 12;
-		const top = r.top - popEl.offsetHeight - 8;
+		const spaceAbove = Math.max(0, r.top - margin - 8);
+		const spaceBelow = Math.max(0, window.innerHeight - r.bottom - margin - 8);
+		if (placement === null) {
+			placement = spaceAbove >= 220 || spaceAbove >= spaceBelow ? 'above' : 'below';
+		}
+		const avail = placement === 'above' ? spaceAbove : spaceBelow;
+		popMaxHeight = Math.min(396, Math.max(180, Math.floor(avail)));
 		popLeft = Math.min(Math.max(r.right - popEl.offsetWidth, margin), window.innerWidth - popEl.offsetWidth - margin);
-		popTop = top >= margin ? top : Math.min(r.bottom + 8, window.innerHeight - popEl.offsetHeight - margin);
+		if (placement === 'above') {
+			popBottom = Math.round(window.innerHeight - r.top + 8);
+			popTop = null;
+		} else {
+			popTop = Math.round(r.bottom + 8);
+			popBottom = null;
+		}
 	}
 	// Rows arrive after the catalog request; keep the menu anchored as it
 	// grows. The popover is drawn anew when the browser closes for a route
@@ -124,83 +132,26 @@
 		tick().then(position);
 		const ro = new ResizeObserver(position);
 		ro.observe(el);
-		return () => ro.disconnect();
+		window.addEventListener('resize', position);
+		return () => {
+			ro.disconnect();
+			window.removeEventListener('resize', position);
+		};
 	});
 
-	// Agent availability (best-effort) and the registered ACP agents.
-	let probe = $state<Partial<Record<BackendId, { found: boolean; usable: boolean; version: string }>>>({});
-	let acpAgents = $state<AcpAgent[]>([]);
-	onMount(() => {
-		if (backendLocked) return;
-		const settings = loadBackendSettings();
-		for (const id of NATIVE_BACKEND_IDS) {
-			checkBackend(id, settings.paths[id])
-				.then((s) => (probe[id] = { found: s.found, usable: s.found && s.signed_in !== false, version: versionLabel(s) }))
-				.catch(() => {});
-		}
-		acpAgentsList()
-			.then((a) => (acpAgents = a))
-			.catch(() => {});
-		void loadBuiltinAgents();
-	});
-	// The daemon's built-in agents (a daemon with `acp_presets`): each one,
-	// shown also when it cannot start here (not installed, wrong version) so
-	// the user learns it exists; a registered agent running the same program
-	// (OpenCode) is then the user's own copy and stays listed.
-	const builtins = $derived(builtinAgents.list);
-	const builtinTitle = (a: AcpBuiltin) => {
-		const note = builtinNote(a);
-		return [a.name, a.status === 'ready' ? a.version : '', note].filter(Boolean).join(' · ');
-	};
-	// Only agents that can run here: Claude Code / Codex show once installed
-	// and signed in to an account of their own (the session's own always
-	// shows). One agent alone is nothing to switch between, so the section goes.
-	const shownNative = $derived(NATIVE_BACKEND_IDS.filter((id) => id === 'lynshen' || id === chat.backendId || probe[id]?.usable));
-	// Built-in and registered agents: the ones that start, then the muted
-	// rest; one program listed once (agentChips).
-	const chips = $derived(agentChips(builtins, acpAgents, chat.backendId === 'acp' ? chat.acpAgentId : undefined));
-	const canSwitchAgent = $derived(shownNative.length + chips.ready.length + chips.unavailable.length > 1);
-	const allMissing = $derived(chips.unavailable.every((a) => a.status === 'missing'));
-	const agentTitle = (id: BackendId) => {
-		const p = probe[id];
-		if (!p) return BACKEND_LABELS[id];
-		if (!p.found) return `${BACKEND_LABELS[id]} · ${t('shell.backend.notFound')}`;
-		return p.version ? `${BACKEND_LABELS[id]} · ${p.version}` : BACKEND_LABELS[id];
-	};
-
-	// An agent switch tears down and respawns the session's engine — a second
-	// click while one is in flight would race it.
-	let switching = $state(false);
-	async function pickNative(id: BackendId) {
-		if (switching || id === chat.backendId) return;
-		switching = true;
-		try {
-			await onBackend?.(id);
-			if (CAPS[id].modelPicker) onRefreshModels();
-		} finally {
-			switching = false;
-		}
-	}
-	async function pickAcp(agent: AcpAgent) {
-		if (switching || (chat.backendId === 'acp' && chat.acpAgentId === agent.id)) return;
-		switching = true;
-		try {
-			await onBackend?.('acp', { id: agent.id, name: agent.name, ...(isOpencodeAgent(agent) ? { opencode: true } : {}) });
-		} finally {
-			switching = false;
-		}
-	}
-	async function pickBuiltin(agent: AcpBuiltin) {
-		if (switching || agent.status !== 'ready' || (chat.backendId === 'acp' && chat.acpAgentId === agent.id)) return;
-		// An agent that never asks runs in 全自动 only: said, and agreed to.
-		if (!agent.approvals && !(await confirmNoApprovals(agent.name))) return;
-		switching = true;
-		try {
-			await onBackend?.('acp', builtinRef(agent));
-		} finally {
-			switching = false;
-		}
-	}
+	const activeRows = $derived(
+		chat.backendId === 'lynshen' && chat.provider
+			? rows.filter((r) => !r.provider || (isGateway(chat.provider) ? isGateway(r.provider) : r.provider === chat.provider))
+			: rows
+	);
+	const showLynShenManage = $derived(
+		chat.backendId === 'lynshen' && (activeRows.some((r) => isGateway(r.provider)) || isGateway(chat.provider))
+	);
+	const currentEngineLabel = $derived(
+		chat.backendId === 'acp'
+			? chat.acpAgentName || BACKEND_LABELS.acp
+			: BACKEND_LABELS[chat.backendId]
+	);
 
 	let page = $state<'main' | 'routes'>('main');
 	/** The full browser is open, with this query. */
@@ -211,20 +162,23 @@
 	// Settings → 图片生成 (one already in use still shows).
 	// On the 赛博鸡蛋 tokens the check is on its group's row, not on the account's model of the same name.
 	const items = $derived(
-		itemsFromRows(rows, gatewayCatalog.lookup)
+		itemsFromRows(activeRows, gatewayCatalog.lookup)
 			.filter((i) => !i.drawsImages || i.active)
 			.map((i) => (eggModel && i.active ? { ...i, active: false } : i))
 	);
 	const facts = $derived(factsOptions());
 	const trial = $derived(onTrial());
 	onMount(refreshCatalog);
-	const rowOf = (item: PickItem) => rows.find((r) => r.command === item.value);
+	const rowOf = (item: PickItem) => activeRows.find((r) => r.command === item.value);
 	function pickItem(item: PickItem) {
 		void pick(item, (picked) => {
 			const row = rowOf(picked);
 			// A row with routes picks its chosen one; its page offers the others.
 			onSelect(row?.command ?? picked.value);
 		});
+	}
+	function pickRoute(item: PickItem, command: string) {
+		void pick(item, () => onSelect(command));
 	}
 	function routesOf(item: PickItem) {
 		const row = rowOf(item);
@@ -287,7 +241,7 @@
 		g.billing_source === 'plan_only' ? t('chat.groupPlan') : g.billing_source === 'balance_only' ? t('chat.groupBalance') : '';
 	/** The route page's model, by its full name. */
 	const routeName = $derived(routeRow ? (items.find((i) => i.value === routeRow?.command)?.name ?? routeRow.label) : '');
-	const modelName = $derived(rows.find(row => row.active)?.label || stripGroupSuffix(chat.modelLabel || '') || chat.model || BACKEND_LABELS[chat.backendId]);
+	const modelName = $derived(activeRows.find(row => row.active)?.label || stripGroupSuffix(chat.modelLabel || '') || chat.model || BACKEND_LABELS[chat.backendId]);
 </script>
 
 {#if browsing !== null}
@@ -298,8 +252,9 @@
 		query={browsing}
 		onPick={pickItem}
 		onRoutes={routesOf}
+		onPickRoute={pickRoute}
 		{onClose}
-		manage={chat.backendId === 'lynshen'
+		manage={showLynShenManage
 			? {
 					label: t('chat.manageModels'),
 					onClick: () => {
@@ -311,7 +266,19 @@
 	/>
 {:else}
 <button class="mm-backdrop" aria-label={t('common.close')} tabindex="-1" onclick={onClose}></button>
-<div use:overBrowser class="pop mm" role="dialog" out:popOut|global aria-label={t('chat.switchModel')} bind:this={popEl} style:left="{popLeft}px" style:top="{popTop}px">
+<div
+	use:overBrowser
+	class="pop mm"
+	class:below={placement === 'below'}
+	role="dialog"
+	out:popOut|global
+	aria-label={t('chat.switchModel')}
+	bind:this={popEl}
+	style:left="{popLeft}px"
+	style:top={popTop !== null ? `${popTop}px` : undefined}
+	style:bottom={popBottom !== null ? `${popBottom}px` : undefined}
+	style:max-height="{popMaxHeight}px"
+>
 	{#if page === 'main'}
 		{#if eggShown}
 			<section class="egg" role="group" aria-label={t('egg.picker.group')}>
@@ -333,12 +300,32 @@
 		{/if}
 		<section class="current">
 			{#if eggShown}<div class="egg-head">LynShen</div>{/if}
-			{#if canPickModel}
-				<QuickSwitcher {items} {trial} {facts} onPick={pickItem} onBrowse={(q) => (browsing = q)} onRoutes={routesOf} />
+			{#if canPickModel && (chat.backendId !== 'acp' || items.length > 0)}
+				<QuickSwitcher
+					{items}
+					{trial}
+					{facts}
+					unified
+					onPick={pickItem}
+					onPickRoute={pickRoute}
+					onRoutes={routesOf}
+					manage={showLynShenManage
+						? {
+								label: t('chat.manageModels'),
+								onClick: () => {
+									modelSetup.open = true;
+									onClose();
+								}
+							}
+						: undefined}
+				/>
 			{:else}
-				<div class="pop-row static">
-					<span class="pop-ico"><BackendIcon backend={chat.backendId} agent={chat.acpAgentId} size={15} /></span>
-					<span class="pop-txt"><span class="pop-label">{modelName}</span></span>
+				<div class="acp-card">
+					<span class="acp-ico"><BackendIcon backend={chat.backendId} agent={chat.acpAgentId} size={16} /></span>
+					<span class="acp-txt">
+						<span class="acp-name">{currentEngineLabel}</span>
+						<span class="acp-sub">{modelName && modelName !== currentEngineLabel ? modelName : t('models.acpNoCatalog')}</span>
+					</span>
 				</div>
 			{/if}
 		</section>
@@ -378,63 +365,6 @@
 			{#key chat.model}<GroupPicker model={chat.model} />{/key}
 		{:else if toolProvider}
 			{#key toolProvider.model}<GroupPicker model={toolProvider.model} tool={toolProvider} />{/key}
-		{/if}
-
-		{#if backendLocked && onContinueOnLynShen}
-			<section class="carry" role="group" aria-label={t('chat.continueOnLynShen')}>
-				<button class="agent" onclick={() => (onClose(), onContinueOnLynShen())} title={t('chat.continueOnLynShenHint')}>
-					<BackendIcon backend="lynshen" size={15} /><span>{t('chat.continueOnLynShen')}</span>
-				</button>
-			</section>
-		{/if}
-		{#if !backendLocked && canSwitchAgent}
-			<section class="agents" role="group" aria-label={t('chat.switchBackend')}>
-				{#each shownNative as id (id)}
-					<button
-						class="agent"
-						class:on={chat.backendId === id}
-						disabled={switching}
-						title={agentTitle(id)}
-						onclick={() => pickNative(id)}
-					>
-						<BackendIcon backend={id} size={15} /><span class="aname">{BACKEND_LABELS[id]}</span>
-					</button>
-				{/each}
-				{#each chips.ready as c (`${c.kind}:${c.agent.id}`)}
-					{#if c.kind === 'builtin'}
-						{@const agent = c.agent}
-						<button
-							class="agent"
-							class:on={chat.backendId === 'acp' && chat.acpAgentId === agent.id}
-							disabled={switching}
-							title={builtinTitle(agent)}
-							data-builtin={agent.id}
-							onclick={() => pickBuiltin(agent)}
-						>
-							<BackendIcon backend="acp" agent={agent.id} size={15} /><span class="aname">{agent.name}</span>
-						</button>
-					{:else}
-						{@const agent = c.agent}
-						<button
-							class="agent"
-							class:on={chat.backendId === 'acp' && chat.acpAgentId === agent.id}
-							disabled={switching}
-							title={agent.name}
-							onclick={() => pickAcp(agent)}
-						>
-							<BackendIcon backend="acp" size={15} /><span class="aname">{agent.name}</span>
-						</button>
-					{/if}
-				{/each}
-				{#if chips.unavailable.length}
-					<div class="agroup">{allMissing ? t('settings.acp.notInstalled') : t('chat.agentsUnavailable')}</div>
-					{#each chips.unavailable as agent (agent.id)}
-						<button class="agent miss" disabled title={builtinTitle(agent)} data-builtin={agent.id}>
-							<BackendIcon backend="acp" agent={agent.id} size={15} /><span class="aname">{agent.name}</span>
-						</button>
-					{/each}
-				{/if}
-			</section>
 		{/if}
 	{:else if routeRow}
 		<section class="models routes">
@@ -496,12 +426,13 @@
 	.mm {
 		position: fixed;
 		z-index: 21;
-		/* Wide enough for most names on one line; a longer one wraps. */
-		width: min(380px, calc(100vw - 24px));
-		max-height: min(72vh, 620px);
-		/* Taller than that (switches, providers): the menu scrolls rather than
-		   running over the composer. */
-		overflow-y: auto;
+		display: flex;
+		flex-direction: column;
+		/* Single unified minimalist popover; no second modal jump. */
+		width: min(412px, calc(100vw - 24px));
+		max-height: min(74vh, 520px);
+		/* Inner .list scrolls cleanly while the footer stays pinned and visible. */
+		overflow: hidden;
 		overscroll-behavior: contain;
 		/* It sits in the composer's bar, which keeps its own row on one line. */
 		white-space: normal;
@@ -509,6 +440,15 @@
 		padding: 6px;
 		transform-origin: bottom right;
 		animation: pop-in var(--t-pop) var(--ease-enter);
+	}
+	.mm.below {
+		transform-origin: top right;
+	}
+	.current {
+		display: flex;
+		flex-direction: column;
+		flex: 1 1 auto;
+		min-height: 0;
 	}
 	/* GroupPicker renders its own section, hence :global. */
 	.mm > :global(section + section) {
@@ -530,9 +470,6 @@
 		font-size: var(--fs-xs);
 		line-height: 1.5;
 	}
-	.current .pop-row {
-		font-weight: 500;
-	}
 	.egg-head {
 		display: flex;
 		justify-content: space-between;
@@ -552,9 +489,6 @@
 		opacity: 0.45;
 		cursor: default;
 	}
-	.pop-row.static {
-		cursor: default;
-	}
 	.mhead {
 		display: flex;
 		align-items: center;
@@ -566,67 +500,45 @@
 		font-size: var(--fs-sm);
 		font-weight: 500;
 	}
-	.carry {
+	.acp-card {
 		display: flex;
-		padding: 2px;
-		border-top: 1px solid var(--hairline);
-	}
-	/* One grid of same-width chips: the agents that start, then the ones
-	   that cannot under a quiet label. */
-	.agents {
-		display: grid;
-		grid-template-columns: repeat(auto-fill, minmax(104px, 1fr));
-		gap: 4px;
-		padding: 2px;
-	}
-	.agent {
-		display: inline-flex;
 		align-items: center;
-		gap: 6px;
-		min-width: 0;
-		min-height: 32px;
-		padding: 0 8px;
-		border: none;
-		border-radius: var(--r-sm);
-		background: none;
-		color: var(--dim);
-		font: inherit;
-		font-size: var(--fs-xs);
-		white-space: nowrap;
-		cursor: pointer;
-		transition:
-			background var(--t-fast) var(--ease-out),
-			color var(--t-fast) var(--ease-out);
+		gap: 10px;
+		padding: 8px 10px;
+		border-radius: var(--r-md);
+		background: var(--surface);
+		border: 1px solid var(--hairline);
 	}
-	.agent :global(svg) {
+	.acp-ico {
+		display: inline-flex;
 		flex-shrink: 0;
+		align-items: center;
+		justify-content: center;
+		width: 28px;
+		height: 28px;
+		border-radius: var(--r-sm);
+		background: var(--surface2);
 	}
-	.aname {
+	.acp-txt {
+		display: flex;
+		flex-direction: column;
+		gap: 1px;
 		min-width: 0;
+	}
+	.acp-name {
+		color: var(--text);
+		font-size: var(--fs-sm);
+		font-weight: 500;
 		overflow: hidden;
 		text-overflow: ellipsis;
+		white-space: nowrap;
 	}
-	.agent:hover:not(:disabled) {
-		background: var(--surface2);
-		color: var(--text);
-	}
-	.agent.on {
-		background: var(--surface2);
-		color: var(--text);
-		font-weight: 500;
-	}
-	.agent:disabled {
-		cursor: default;
-	}
-	.agent.miss {
-		color: var(--dim2);
-		opacity: 0.7;
-	}
-	.agroup {
-		grid-column: 1 / -1;
-		padding: 6px 8px 0;
+	.acp-sub {
 		color: var(--dim2);
 		font-size: var(--fs-2xs);
+		overflow: hidden;
+		text-overflow: ellipsis;
+		white-space: nowrap;
 	}
 	.options {
 		display: flex;

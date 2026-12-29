@@ -18,6 +18,7 @@
 		placement = 'center',
 		dismissible = true,
 		padded = true,
+		solid = false,
 		onClose,
 		children,
 		footer
@@ -33,6 +34,8 @@
 		dismissible?: boolean;
 		/** False for sheets that lay out their own body (palettes, settings). */
 		padded?: boolean;
+		/** Opaque background (var(--bg)) instead of translucent glass. */
+		solid?: boolean;
 		onClose: () => void;
 		children: Snippet;
 		footer?: Snippet;
@@ -100,6 +103,7 @@
 >
 	<div
 		class="sheet"
+		class:solid
 		role="dialog"
 		aria-modal="true"
 		aria-label={title ?? label}
@@ -155,6 +159,11 @@
 		background: var(--glass-strong);
 		-webkit-backdrop-filter: var(--glass-blur);
 		backdrop-filter: var(--glass-blur);
+	}
+	.sheet.solid::before {
+		background: var(--bg);
+		-webkit-backdrop-filter: none;
+		backdrop-filter: none;
 	}
 	.scrim.top {
 		align-items: flex-start;

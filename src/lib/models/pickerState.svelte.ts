@@ -25,10 +25,19 @@ export function payingBucket(): 'plan' | 'balance' | null {
 	return trial.funding ?? catalog?.bucket ?? catalog?.plan?.funding ?? null;
 }
 
-/** Reads the catalog again when it is stale (a minute) or the plan's funding
- *  changed: a picker opening calls it. */
+let gatewayRefreshHook: (() => void) | null = null;
+
+/** Registers a hook invoked whenever any model picker opens (so the live
+ *  gateway model list refreshes alongside the catalog metadata). */
+export function registerGatewayRefresh(fn: (() => void) | null): void {
+	gatewayRefreshHook = fn;
+}
+
+/** Reads the catalog again when it is stale (15s) or the plan's funding
+ *  changed, and triggers the live gateway model refresh hook. */
 export function refreshCatalog(): void {
 	void gatewayCatalog.refreshIfStale(trial.funding);
+	gatewayRefreshHook?.();
 }
 
 /** The device pays with the trial plan: the catalog says so, else the trial

@@ -13,7 +13,7 @@
 	import { comboLabel } from '$lib/shortcuts';
 	import { PIN_COMBO } from './keys';
 	import type { PickItem } from './catalog';
-	import { factsOf, outsidePlan, shortFactsOf, tipOf, type FactsOptions } from './facts';
+	import { factsBrowserOf, outsidePlan, primaryBadgeOf, shortFactsOf, tipOf, type FactsOptions } from './facts';
 
 	let {
 		item,
@@ -28,6 +28,8 @@
 		onPick,
 		onPin,
 		onRoutes,
+		onPickRoute,
+		highlightRouteId,
 		onHover
 	}: {
 		item: PickItem;
@@ -49,12 +51,24 @@
 		onPin?: (item: PickItem) => void;
 		/** The model's route page (several gateway Providers serve it). */
 		onRoutes?: (item: PickItem) => void;
+		/** 1-click pick of a specific gateway channel/route directly inside the row. */
+		onPickRoute?: (item: PickItem, command: string) => void;
+		/** Active channel id when browsing inside a channel bucket. */
+		highlightRouteId?: string;
 		onHover?: () => void;
 	} = $props();
 
 	const parts = $derived(
-		compact ? [...(withProvider && item.providerName ? [item.providerName] : []), ...shortFactsOf(item, facts)] : factsOf(item, facts)
+		compact
+			? [
+					...(withProvider && item.providerName ? [item.providerName] : []),
+					...(item.activeRouteLabel && item.health !== 'down' && item.health !== 'degraded' ? [item.activeRouteLabel] : []),
+					...shortFactsOf(item, facts)
+				]
+			: factsBrowserOf(item, facts)
 	);
+	const badge = $derived(!compact ? primaryBadgeOf(item, facts) : null);
+	const hasInlineRoutes = $derived(!compact && !!onPickRoute && !!item.routeChoices && item.routeChoices.length > 1);
 	const pinKey = comboLabel(PIN_COMBO);
 </script>
 
@@ -77,13 +91,40 @@
 >
 	<span class="pop-ico"><Vendor model={item.id} size={16} /></span>
 	<span class="pop-txt">
-		<span class="pop-label name"
-			>{#if item.health === 'down' || item.health === 'degraded'}<span class="dot" class:err={item.health === 'down'} aria-hidden="true"></span>{/if}{item.name}</span
-		>
+		<span class="title-line">
+			<span class="pop-label name"
+				>{#if item.health === 'down' || item.health === 'degraded'}<span class="dot" class:err={item.health === 'down'} aria-hidden="true"></span>{/if}{item.name}</span
+			>
+			{#if badge}
+				<span class="badge" class:ok={badge.tone === 'ok'} class:warn={badge.tone === 'warn'} class:err={badge.tone === 'err'}>{badge.text}</span>
+			{/if}
+		</span>
 		{#if parts.length && !compact}<span class="pop-desc facts" class:wrap={wrapFacts}>{parts.join(' · ')}</span>{/if}
+		{#if hasInlineRoutes && item.routeChoices}
+			<span class="routes-strip" role="group" aria-label={t('models.sectionChannels')}>
+				<span class="r-prefix">{t('models.channelPrefix')}</span>
+				{#each item.routeChoices as c (c.id)}
+					{@const isActive = c.id === (highlightRouteId || item.activeRouteId)}
+					<button
+						type="button"
+						tabindex="-1"
+						class="r-pill"
+						class:on={isActive}
+						aria-pressed={isActive}
+						title={c.detail ? `${c.label} · ${c.detail}` : c.label}
+						onclick={(e) => {
+							e.stopPropagation();
+							onPickRoute?.(item, c.command);
+						}}
+					>
+						{#if isActive}<span class="r-dot" aria-hidden="true"></span>{/if}{c.label}
+					</button>
+				{/each}
+			</span>
+		{/if}
 	</span>
 	{#if parts.length && compact}<span class="aside">{parts.join(' · ')}</span>{/if}
-	{#if onRoutes && item.routes !== undefined}
+	{#if onRoutes && item.routes !== undefined && !hasInlineRoutes}
 		<button
 			class="act routes"
 			tabindex="-1"
@@ -127,9 +168,94 @@
 	}
 	.mline.compact {
 		align-items: center;
-		min-height: 32px;
-		padding-top: 5px;
-		padding-bottom: 5px;
+		min-height: 30px;
+		padding-top: 4px;
+		padding-bottom: 4px;
+	}
+	.title-line {
+		display: flex;
+		align-items: center;
+		gap: 8px;
+		min-width: 0;
+	}
+	.title-line .name {
+		flex: 1 1 auto;
+		min-width: 0;
+		font-weight: 500;
+	}
+	.badge {
+		flex: 0 0 auto;
+		color: var(--dim2);
+		font-size: var(--fs-2xs, 11px);
+		font-weight: 500;
+		font-variant-numeric: tabular-nums;
+		line-height: 1.3;
+		padding: 1px 6px;
+		border-radius: var(--r-full);
+		background: var(--surface2);
+		white-space: nowrap;
+	}
+	.badge.ok {
+		color: var(--text);
+		background: color-mix(in srgb, var(--accent-bright, var(--text)) 12%, transparent);
+	}
+	.badge.warn {
+		color: var(--warn);
+		background: color-mix(in srgb, var(--warn) 12%, transparent);
+	}
+	.badge.err {
+		color: var(--err);
+		background: color-mix(in srgb, var(--err) 12%, transparent);
+	}
+	.routes-strip {
+		display: flex;
+		flex-wrap: wrap;
+		align-items: center;
+		gap: 4px;
+		margin-top: 5px;
+	}
+	.r-prefix {
+		color: var(--dim2);
+		font-size: var(--fs-2xs, 11px);
+		margin-right: 1px;
+	}
+	.r-pill {
+		display: inline-flex;
+		align-items: center;
+		gap: 4px;
+		height: 21px;
+		padding: 0 7px;
+		border: 1px solid var(--hairline);
+		border-radius: var(--r-full);
+		background: transparent;
+		color: var(--dim);
+		font: inherit;
+		font-size: var(--fs-2xs, 11px);
+		line-height: 1;
+		cursor: pointer;
+		white-space: nowrap;
+		transition:
+			background var(--t-fast) var(--ease-out),
+			border-color var(--t-fast) var(--ease-out),
+			color var(--t-fast) var(--ease-out);
+	}
+	.r-pill:hover {
+		background: var(--surface2);
+		border-color: var(--border-strong, var(--dim2));
+		color: var(--text);
+	}
+	.r-pill.on {
+		background: color-mix(in srgb, var(--text) 10%, transparent);
+		border-color: color-mix(in srgb, var(--text) 32%, transparent);
+		color: var(--text);
+		font-weight: 500;
+	}
+	.r-dot {
+		width: 5px;
+		height: 5px;
+		border-radius: var(--r-full);
+		background: var(--text);
+		flex-shrink: 0;
 	}
 	.mline.compact .pop-ico,
 	.mline.compact .pop-check {
