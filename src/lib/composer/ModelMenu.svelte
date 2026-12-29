@@ -55,7 +55,6 @@
 		onBackend,
 		onSessionOption,
 		onRefreshModels,
-		onContinueOnLynShen,
 		gateway = null,
 		eggModel = null
 	}: {
@@ -79,9 +78,6 @@
 		onSessionOption?: (id: string, value: string | boolean) => void;
 		/** Re-request the model catalog (after an agent switch). */
 		onRefreshModels: () => void;
-		/** A Claude Code / Codex conversation that has started: continue it in
-		 *  a new LynShen conversation (ticket #40). */
-		onContinueOnLynShen?: () => void;
 		/** An OpenCode session: whether it runs on the LynShen gateway (null:
 		 *  no gateway switch here). */
 		gateway?: boolean | null;

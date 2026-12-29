@@ -231,7 +231,11 @@
 		acpAgentsList()
 			.then((a) => (acpAgents = a))
 			.catch(() => {});
-		void loadBuiltinAgents();
+	});
+	// Wait until the daemon hello reports `acp_presets` (which can arrive
+	// after mount) before reading built-in ACP agents.
+	$effect(() => {
+		if (!backendLocked && engineHas('acp_presets')) void loadBuiltinAgents();
 	});
 	const shownNative = $derived(NATIVE_BACKEND_IDS.filter((id) => id === 'lynshen' || id === chat.backendId || probe[id]?.usable));
 	const chips = $derived(agentChips(builtinAgents.list, acpAgents, chat.backendId === 'acp' ? chat.acpAgentId : undefined));
@@ -380,7 +384,7 @@
 			? `${t('egg.title')} · ${eggModel}`
 			: !bcaps.modelPicker && (chat.sessionOptions.length > 0 || gateway !== null)
 				? t('models.agentOptions')
-				: modelDisplayName || stripGroupSuffix(chat.modelLabel || '') || chat.model || backendLabel
+				: modelDisplayName || stripGroupSuffix(chat.modelLabel || '') || chat.model || (showAgentButton ? t('chat.pickModel') : backendLabel)
 	);
 	// What the queue tray offers: every row action on a daemon with the
 	// `queue` feature, else what that daemon took before (composer/queue.ts).
@@ -1358,7 +1362,6 @@
 				{onSwitch}
 				{onBackend}
 				{onSessionOption}
-				{onContinueOnLynShen}
 				onRefreshModels={() => onModel()}
 			/>
 		{/if}
