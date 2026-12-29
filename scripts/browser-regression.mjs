@@ -352,7 +352,9 @@ try {
   await providerForm.getByRole('button',{name:'编辑 my-model'}).click();
   await expect(field('上下文窗口')).toHaveValue('200k');
   await field('上下文窗口').fill('1M');
+  await tick('关闭').locator('..').scrollIntoViewIfNeeded();
   await tick('关闭').uncheck({force:true});
+  await tick('Ultra').locator('..').scrollIntoViewIfNeeded();
   await tick('Ultra').check({force:true});
   await providerForm.getByRole('button',{name:'更新模型',exact:true}).click();
   await providerForm.getByRole('button',{name:'保存',exact:true}).click();
