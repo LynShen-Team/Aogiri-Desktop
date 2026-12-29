@@ -43,7 +43,14 @@ export function itemsFromRows(rows: ModelRow[], lookup: CatalogLookup): PickItem
 				active: row.active,
 				// Where it runs (Claude Code, Codex), or the route a gateway model is pinned to.
 				...(tool && row.where ? { note: row.where } : row.choices?.length ? { note: row.detail } : {}),
-				...(row.choices?.length || row.groupsPage ? { routes: row.choices?.length ?? 0 } : {})
+				...(row.choices?.length || row.groupsPage ? { routes: row.choices?.length ?? 0 } : {}),
+				...(row.choices?.length
+					? {
+							routeChoices: row.choices,
+							activeRouteId: row.route,
+							activeRouteLabel: row.choices.find((c) => c.id === row.route)?.label ?? row.choices[0]?.label
+						}
+					: {})
 			};
 		})
 	);

@@ -63,4 +63,25 @@ describe('catalogRefresher', () => {
 		expect(refresh).toHaveBeenCalledTimes(2);
 		warn.mockRestore();
 	});
+
+	it('supports shorter custom minInterval (5s) and deduplicates concurrent calls', async () => {
+		let now = 5_000;
+		let finish: (changed: boolean) => void = () => {};
+		const refresh = vi.fn(() => new Promise<boolean>((resolve) => (finish = resolve)));
+		const r = catalogRefresher({ refresh, minInterval: 5_000, now: () => now });
+		const first = r.run();
+		const second = r.run();
+		expect(refresh).toHaveBeenCalledTimes(1);
+		finish(false);
+		await first;
+		await second;
+		now += 4_999;
+		await r.run();
+		expect(refresh).toHaveBeenCalledTimes(1);
+		now += 1;
+		const third = r.run();
+		expect(refresh).toHaveBeenCalledTimes(2);
+		finish(true);
+		expect(await third).toBe(true);
+	});
 });

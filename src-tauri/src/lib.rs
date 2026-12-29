@@ -1080,16 +1080,16 @@ fn fetch_account_info() -> Result<serde_json::Value, String> {
     lynshen_get("/v1/oauth/userinfo")
 }
 
-/// Every model the account can reach, across all of its groups (the
-/// OAuth token routes to any of them), for the "models to show" picker.
-/// Without the local engine login (no `lynshen` CLI here) this falls back to
-/// the Monoize gateway's key-scoped /v1/models — the desktop client's world.
+/// Every model the account can reach, across all of its groups, for the
+/// "models to show" picker. Prefer the Monoize desktop device key when signed
+/// in (so stale legacy CLI tokens never mask current account models); fall
+/// back to the legacy CLI `/v1/models` endpoint otherwise.
 #[tauri::command(async)]
 fn fetch_lynshen_models() -> Result<serde_json::Value, String> {
-    match lynshen_get("/v1/models") {
+    match monoize_auth::gateway_key_get("/api/desktop/oauth/models") {
         Ok(v) => Ok(v),
-        Err(cli_error) => monoize_auth::gateway_key_get("/api/desktop/oauth/models")
-            .map_err(|key_error| format!("lynshen token: {cli_error} | monoize key: {key_error}")),
+        Err(key_error) => lynshen_get("/v1/models")
+            .map_err(|cli_error| format!("monoize key: {key_error} | lynshen token: {cli_error}")),
     }
 }
 

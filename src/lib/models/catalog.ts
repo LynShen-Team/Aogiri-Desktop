@@ -60,6 +60,15 @@ export interface ModelInfo {
 	source: 'catalog' | 'derived';
 }
 
+/** A selectable gateway channel / route for a model row. */
+export interface PickRoute {
+	id: string;
+	label: string;
+	detail: string;
+	active: boolean;
+	command: string;
+}
+
 /** A row of a picker: a model and how this picker refers to it. */
 export interface PickItem extends ModelInfo {
 	/** Unique in the picker, stable across pickers: `provider::id`.
@@ -75,6 +84,10 @@ export interface PickItem extends ModelInfo {
 	note?: string;
 	/** Several routes serve it: the row offers its route page. */
 	routes?: number;
+	/** Structured channel choices when multiple LynShen routes serve this model. */
+	routeChoices?: PickRoute[];
+	activeRouteId?: string;
+	activeRouteLabel?: string;
 }
 
 /** What a provider's model list stores about one model. */

@@ -136,7 +136,7 @@
 	import { previewOf, previewPanel } from '../../src/lib/preview/kinds';
 	import { activateTab, closeTabGroup, leafOfTab, leavesOf, singleLeafLayout, type TileLayout } from '../../src/lib/workbench/tiles';
 	import { chatPanel, chatTab, openElsewhere } from '../../src/lib/workbench/canvas';
-	import ChatPane from '../../src/lib/ChatPane.svelte';
+	import ChatPane, { type ProviderOption } from '../../src/lib/ChatPane.svelte';
 	import Sidebar from '../../src/lib/Sidebar.svelte';
 	import TabChromePopover from '../../src/lib/workbench/TabChromePopover.svelte';
 	import TitleBar from '../../src/lib/shell/TitleBar.svelte';
@@ -151,10 +151,15 @@
 	import TrialGrantCard from '../../src/lib/TrialGrantCard.svelte';
 	import { trial } from '../../src/lib/trial.svelte';
 	import { SessionStore } from '../../src/lib/session.svelte';
+	import { ChatState } from '../../src/lib/chat.svelte';
 	import { agentDirectory } from '../../src/lib/agents.svelte';
 	import { daemonState } from './fakeDaemon';
 	import { Requirements, provideRequirements } from '../../src/lib/requirements.svelte';
-	import { daemon, type Op } from '../../src/lib/protocol';
+	import { daemon, fetchMonoizeModels, readConfig, type Op } from '../../src/lib/protocol';
+	import ModelSetup from '../../src/lib/ModelSetup.svelte';
+	import { modelSetup } from '../../src/lib/modelSetupState.svelte';
+	import { registerGatewayRefresh } from '../../src/lib/models/pickerState.svelte';
+	import { newlyOffered } from '../../src/lib/lynshenModels';
 	import TuiPanel from '../../src/lib/TuiPanel.svelte';
 	import { adapterFor, clearDraft } from '../../src/lib/backends/router';
 	import { prefs } from '../../src/lib/prefs.svelte';
@@ -272,11 +277,320 @@
 	const feed = (ev: Record<string, unknown>) => session.chat.handle(ev as never);
 	// A gateway session: the engine's model and its list (as it reports them).
 	const gatewayModels = mode.has('models');
-	const providersList = gatewayModels
-		? [{ id: 'monoize', name: 'LynShen', base_url: 'https://api.lynshen.org/v1', format: 'responses', models: SAMPLE_PLAIN_IDS.map((name) => ({ name, display_name: name })) }]
-		: mode.has('forked')
-			? [{ id: 'lynshen', name: 'LynShen', base_url: 'https://api.lynshen.org/v1', format: 'responses', models: [{ name: 'deepseek-v4.1-flash', display_name: 'deepseek-v4.1-flash' }] }]
-			: [];
+	const channelRoutes: Record<string, { id: string; name: string; group?: string; account_class?: string }[]> = {
+		'claude-opus-5-5': [
+			{ id: 'p-ant-official', name: '官方直连', group: '官方', account_class: 'official' },
+			{ id: 'p-aws-opus', name: 'AWS Bedrock', group: '云厂商', account_class: 'enterprise' },
+			{ id: 'p-ant-relay', name: '稳定中转', group: '中转', account_class: 'private' }
+		],
+		'claude-sonnet-5-5': [
+			{ id: 'p-ant-official', name: '官方直连', group: '官方', account_class: 'official' },
+			{ id: 'p-aws-sonnet', name: 'AWS Bedrock', group: '云厂商', account_class: 'enterprise' },
+			{ id: 'p-ant-relay', name: '稳定中转', group: '中转', account_class: 'private' }
+		],
+		'gpt-6.1-sol': [
+			{ id: 'p-oai-official', name: '官方直连', group: '官方', account_class: 'official' },
+			{ id: 'p-azure-gpt', name: 'Azure 渠道', group: '云厂商', account_class: 'enterprise' },
+			{ id: 'p-gpt-lab', name: '新科研', group: '代理', account_class: 'private' }
+		],
+		'gpt-6-sol': [
+			{ id: 'p-oai-official', name: '官方直连', group: '官方', account_class: 'official' },
+			{ id: 'p-azure-gpt', name: 'Azure 渠道', group: '云厂商', account_class: 'enterprise' }
+		],
+		'gemini-3.5-pro': [
+			{ id: 'p-gcp-official', name: '官方直连', group: '官方', account_class: 'official' },
+			{ id: 'p-gcp-relay', name: '稳定中转', group: '中转', account_class: 'private' }
+		],
+		'deepseek-v4.1-flash': [
+			{ id: 'p-ds-agent', name: '代理', group: '代理', account_class: 'private' },
+			{ id: 'p-ds-lab', name: '新科研', group: '代理', account_class: 'private' },
+			{ id: 'p-ds-cn', name: '国模直连', group: '国内', account_class: 'standard' }
+		],
+		'glm-5.3': [
+			{ id: 'p-glm-cn', name: '国模直连', group: '国内', account_class: 'standard' },
+			{ id: 'p-glm-agent', name: '代理', group: '代理', account_class: 'private' }
+		],
+		'kimi-k3': [
+			{ id: 'p-kimi-cn', name: '国模直连', group: '国内', account_class: 'standard' },
+			{ id: 'p-kimi-lab', name: '新科研', group: '代理', account_class: 'private' }
+		]
+	};
+	const withChannels = mode.has('channels');
+	const multiAgent = mode.has('multiAgent');
+	const byokProviders: ProviderOption[] = [
+		{
+			id: 'openai',
+			name: 'OpenAI API',
+			base_url: 'https://api.openai.com/v1',
+			format: 'responses',
+			models: [
+				{ name: 'gpt-5.4', display_name: 'GPT-5.4', context_window: 400000, reasoning_efforts: ['low', 'medium', 'high'] },
+				{ name: 'o4-mini', display_name: 'o4-mini', context_window: 200000, reasoning_efforts: ['low', 'medium', 'high'] }
+			]
+		},
+		{
+			id: 'anthropic-byok',
+			name: 'Anthropic',
+			base_url: 'https://api.anthropic.com/v1',
+			format: 'anthropic',
+			models: [
+				{ name: 'claude-sonnet-4-6', display_name: 'Claude Sonnet 4.6', context_window: 200000, reasoning_efforts: ['low', 'medium', 'high'] },
+				{ name: 'claude-opus-4-6', display_name: 'Claude Opus 4.6', context_window: 200000, reasoning_efforts: ['low', 'medium', 'high'] },
+				{ name: 'claude-haiku-4-5', display_name: 'Claude Haiku 4.5', context_window: 200000, reasoning_efforts: [] }
+			]
+		},
+		{
+			id: 'openrouter',
+			name: 'OpenRouter',
+			base_url: 'https://openrouter.ai/api/v1',
+			format: 'chat_completions',
+			models: [
+				{ name: 'openrouter/auto', display_name: 'Auto Router', context_window: 200000, reasoning_efforts: [] },
+				{ name: 'anthropic/claude-sonnet-4.6', display_name: 'Claude Sonnet 4.6', context_window: 200000, reasoning_efforts: ['low', 'medium', 'high'] },
+				{ name: 'openai/gpt-5.4', display_name: 'GPT-5.4', context_window: 400000, reasoning_efforts: ['low', 'medium', 'high'] },
+				{ name: 'google/gemini-3-pro', display_name: 'Gemini 3 Pro', context_window: 1000000, reasoning_efforts: ['low', 'medium', 'high'] },
+				{ name: 'deepseek/deepseek-v4', display_name: 'DeepSeek V4', context_window: 128000, reasoning_efforts: ['low', 'medium', 'high'] }
+			]
+		},
+		{
+			id: 'deepseek-byok',
+			name: 'DeepSeek API',
+			base_url: 'https://api.deepseek.com/v1',
+			format: 'chat_completions',
+			models: [
+				{ name: 'deepseek-chat', display_name: 'DeepSeek Chat', context_window: 128000, reasoning_efforts: [] },
+				{ name: 'deepseek-reasoner', display_name: 'DeepSeek Reasoner', context_window: 128000, reasoning_efforts: ['low', 'medium', 'high'] }
+			]
+		},
+		{
+			id: 'google-ai',
+			name: 'Google AI',
+			base_url: 'https://generativelanguage.googleapis.com/v1beta',
+			format: 'chat_completions',
+			models: [
+				{ name: 'gemini-3-pro', display_name: 'Gemini 3 Pro', context_window: 1000000, reasoning_efforts: ['low', 'medium', 'high'] },
+				{ name: 'gemini-3-flash', display_name: 'Gemini 3 Flash', context_window: 1000000, reasoning_efforts: ['low', 'medium', 'high'] }
+			]
+		},
+		{
+			id: 'ollama',
+			name: 'Ollama 本地',
+			base_url: 'http://127.0.0.1:11434/v1',
+			format: 'chat_completions',
+			models: [
+				{ name: 'qwen3-coder:30b', display_name: 'Qwen3 Coder 30B', context_window: 128000, reasoning_efforts: [] },
+				{ name: 'llama4-scout', display_name: 'Llama 4 Scout', context_window: 128000, reasoning_efforts: [] }
+			]
+		}
+	];
+	let activeModelIds = $state<string[]>([...SAMPLE_PLAIN_IDS]);
+	let providersList = $state<ProviderOption[]>(
+		gatewayModels
+			? [
+					{ id: 'monoize', name: 'LynShen', base_url: 'https://api.lynshen.org/v1', format: 'responses', models: SAMPLE_PLAIN_IDS.map((name) => ({ name, display_name: name, ...(withChannels && channelRoutes[name] ? { routes: channelRoutes[name] } : {}) })) },
+					...(multiAgent ? byokProviders : [])
+				]
+			: mode.has('forked')
+				? [{ id: 'lynshen', name: 'LynShen', base_url: 'https://api.lynshen.org/v1', format: 'responses', models: [{ name: 'deepseek-v4.1-flash', display_name: 'deepseek-v4.1-flash' }] }]
+				: []
+	);
+	function feedPreviewBackend(backend: 'lynshen' | 'claude' | 'codex' | 'acp', acpAgent?: { id: string; name: string; opencode?: boolean }) {
+		const c = new ChatState(backend);
+		c.bindRunKey(session.id);
+		c.title = session.chat.title;
+		if (backend === 'acp' && acpAgent) {
+			c.acpAgentId = acpAgent.id;
+			c.acpAgentName = acpAgent.name;
+			c.acpOpencode = !!acpAgent.opencode;
+		}
+		session.chat = c;
+		session.backendId = backend;
+		session.acpAgent = backend === 'acp' && acpAgent ? acpAgent : undefined;
+		Object.assign(window, { __shellChat: c, __chat: c });
+		if (backend === 'lynshen') {
+			session.gateway = true;
+			const pick = activeModelIds.includes('deepseek-v4.1-flash') ? 'deepseek-v4.1-flash' : (activeModelIds[0] ?? 'deepseek-v4.1-flash');
+			feed({ type: 'model_status', provider: 'monoize', model: pick, model_label: pick, reasoning_effort: 'medium', reasoning_efforts: ['low', 'medium', 'high'], state: 'ready', context_window: 384000 });
+			c.silentModelView = 1;
+			feed({ type: 'model_view', active_effort: 'medium', models: activeModelIds.map((model) => ({ model, active: model === pick, context_window: 0, max_output_tokens: 0, reasoning_efforts: ['low', 'medium', 'high'] })) });
+		} else if (backend === 'claude') {
+			session.gateway = false;
+			feed({ type: 'model_status', provider: 'claude', model: 'claude-opus-4-8', model_label: 'Opus 4.8', reasoning_effort: 'high', reasoning_efforts: ['low', 'medium', 'high'], ultracode_available: true, fast_available: true, state: 'ready', context_window: 200000 });
+			c.silentModelView = 1;
+			feed({
+				type: 'model_view',
+				active_effort: 'high',
+				models: [
+					{ model: 'opus', label: 'Opus 4.8', vendor: 'claude-opus-4-8', active: true, context_window: 200000, reasoning_efforts: ['low', 'medium', 'high'] },
+					{ model: 'sonnet', label: 'Sonnet 4.8', vendor: 'claude-sonnet-4-8', active: false, context_window: 200000, reasoning_efforts: ['low', 'medium', 'high'] },
+					{ model: 'haiku', label: 'Haiku 4.5', vendor: 'claude-haiku-4-5-20251001', active: false, context_window: 200000, reasoning_efforts: [] }
+				]
+			});
+		} else if (backend === 'codex') {
+			session.gateway = false;
+			feed({ type: 'model_status', provider: 'codex', model: 'gpt-5.4-codex', model_label: 'GPT-5.4 Codex', reasoning_effort: 'medium', reasoning_efforts: ['low', 'medium', 'high'], state: 'ready', context_window: 400000 });
+			c.silentModelView = 1;
+			feed({
+				type: 'model_view',
+				active_effort: 'medium',
+				models: [
+					{ model: 'gpt-5.4-codex', label: 'GPT-5.4 Codex', active: true, context_window: 400000, reasoning_efforts: ['low', 'medium', 'high'] },
+					{ model: 'gpt-5.3-codex', label: 'GPT-5.3 Codex', active: false, context_window: 400000, reasoning_efforts: ['low', 'medium', 'high'] },
+					{ model: 'o4-mini', label: 'o4-mini', active: false, context_window: 200000, reasoning_efforts: ['low', 'medium', 'high'] }
+				]
+			});
+		} else if (backend === 'acp' && acpAgent?.id === 'opencode') {
+			session.gateway = true;
+			feed({ type: 'engine_caps', agent: { id: 'opencode', name: 'OpenCode', version: '1.2.4' }, approvals: true, gateway: true, caps: { interrupt: true, approvalModes: true, modelPicker: true, contextUsage: true, slashCommands: true, transcriptReplay: true, fork: false } });
+			feed({ type: 'model_status', provider: 'acp', model: 'opencode/claude-sonnet-5', model_label: 'Claude Sonnet 5', reasoning_effort: 'medium', reasoning_efforts: ['low', 'medium', 'high'], state: 'ready', context_window: 200000 });
+			c.silentModelView = 1;
+			feed({
+				type: 'model_view',
+				active_effort: 'medium',
+				models: [
+					{ model: 'opencode/claude-sonnet-5', label: 'Claude Sonnet 5', active: true, context_window: 200000, reasoning_efforts: ['low', 'medium', 'high'] },
+					{ model: 'opencode/gpt-5.4', label: 'GPT-5.4', active: false, context_window: 400000, reasoning_efforts: ['low', 'medium', 'high'] },
+					{ model: 'opencode/deepseek-v4.1-flash', label: 'DeepSeek V4.1 Flash', active: false, context_window: 384000, reasoning_efforts: ['low', 'medium', 'high'] }
+				]
+			});
+			feed({
+				type: 'session_options',
+				options: [
+					{ id: 'mode', name: '模式', description: null, category: null, type: 'select', value: 'build', choices: [{ value: 'build', name: 'Build', description: null }, { value: 'plan', name: 'Plan', description: null }] }
+				]
+			});
+		} else if (backend === 'acp' && acpAgent?.id === 'antigravity') {
+			session.gateway = false;
+			feed({ type: 'engine_caps', agent: { id: 'antigravity', name: 'Antigravity', version: '1.12.0' }, approvals: true, gateway: false, caps: { interrupt: true, approvalModes: true, modelPicker: true, contextUsage: true, slashCommands: true, transcriptReplay: true, fork: false } });
+			feed({ type: 'model_status', provider: 'acp', model: 'gemini-3.5-pro', model_label: 'Gemini 3.5 Pro', reasoning_effort: 'high', reasoning_efforts: ['low', 'medium', 'high'], state: 'ready', context_window: 1000000 });
+			c.silentModelView = 1;
+			feed({
+				type: 'model_view',
+				active_effort: 'high',
+				models: [
+					{ model: 'gemini-3.5-pro', label: 'Gemini 3.5 Pro', active: true, context_window: 1000000, reasoning_efforts: ['low', 'medium', 'high'] },
+					{ model: 'gemini-3.7-flash', label: 'Gemini 3.7 Flash', active: false, context_window: 1000000, reasoning_efforts: ['low', 'medium', 'high'] },
+					{ model: 'claude-opus-4-6', label: 'Claude Opus 4.6', active: false, context_window: 200000, reasoning_efforts: ['low', 'medium', 'high'] },
+					{ model: 'claude-sonnet-4-6', label: 'Claude Sonnet 4.6', active: false, context_window: 200000, reasoning_efforts: ['low', 'medium', 'high'] }
+				]
+			});
+			feed({
+				type: 'session_options',
+				options: [
+					{ id: 'mode', name: '模式', description: null, category: null, type: 'select', value: 'planning', choices: [{ value: 'planning', name: 'Planning', description: null }, { value: 'fast', name: 'Fast', description: null }] }
+				]
+			});
+		} else if (backend === 'acp') {
+			session.gateway = false;
+			feed({ type: 'engine_caps', agent: { id: acpAgent?.id ?? 'dsh', name: acpAgent?.name ?? 'DeepSeek Harness', version: '0.4.0' }, approvals: true, gateway: false, caps: { interrupt: true, approvalModes: true, modelPicker: true, contextUsage: true, slashCommands: true, transcriptReplay: true, fork: false } });
+			feed({ type: 'model_status', provider: 'acp', model: 'deepseek-v4.1-flash', model_label: 'DeepSeek V4.1 Flash', reasoning_effort: 'medium', reasoning_efforts: ['low', 'medium', 'high'], state: 'ready', context_window: 384000 });
+			c.silentModelView = 1;
+			feed({
+				type: 'model_view',
+				active_effort: 'medium',
+				models: [
+					{ model: 'deepseek-v4.1-flash', label: 'DeepSeek V4.1 Flash', active: true, context_window: 384000, reasoning_efforts: ['low', 'medium', 'high'] },
+					{ model: 'deepseek-reasoner', label: 'DeepSeek Reasoner', active: false, context_window: 128000, reasoning_efforts: ['low', 'medium', 'high'] },
+					{ model: 'deepseek-chat', label: 'DeepSeek Chat', active: false, context_window: 128000, reasoning_efforts: [] }
+				]
+			});
+			feed({
+				type: 'session_options',
+				options: [
+					{ id: 'mode', name: '模式', description: null, category: null, type: 'select', value: 'code', choices: [{ value: 'code', name: 'Code', description: null }, { value: 'plan', name: 'Plan', description: null }] },
+					{ id: 'thinking', name: '深度思考', description: null, category: null, type: 'boolean', value: true }
+				]
+			});
+		}
+	}
+	if (multiAgent) {
+		store.switchBackend = async (_id, backend, acpAgent) => {
+			feedPreviewBackend(backend, acpAgent);
+		};
+		store.applyToolProfile = async (_id, mode) => {
+			session.gateway = mode === 'lynshen';
+		};
+		store.switchProvider = async (_id, pv, model, effort) => {
+			const c = new ChatState('lynshen');
+			c.bindRunKey(session.id);
+			c.title = session.chat.title;
+			session.chat = c;
+			session.backendId = 'lynshen';
+			session.acpAgent = undefined;
+			session.gateway = pv.id === 'monoize' || pv.id === 'lynshen';
+			Object.assign(window, { __shellChat: c, __chat: c });
+			const isGw = pv.id === 'monoize' || pv.id === 'lynshen';
+			const picked = pv.models.find((m) => m.name === model) ?? pv.models[0];
+			const effs = isGw ? ['low', 'medium', 'high'] : (picked?.reasoning_efforts ?? []);
+			const eff = effort && effs.includes(effort) ? effort : (effs.includes('medium') ? 'medium' : (effs[0] ?? ''));
+			const list = isGw ? activeModelIds.map((id) => ({ name: id, display_name: id, context_window: 0, reasoning_efforts: ['low', 'medium', 'high'] })) : pv.models;
+			const activeName = isGw ? (activeModelIds.includes(model) ? model : (activeModelIds[0] ?? model)) : (picked?.name ?? model);
+			const activeLabel = isGw ? activeName : ((picked as { display_name?: string })?.display_name ?? activeName);
+			feed({
+				type: 'model_status',
+				provider: pv.id,
+				model: activeName,
+				model_label: activeLabel,
+				reasoning_effort: eff,
+				reasoning_efforts: effs,
+				state: 'ready',
+				context_window: isGw ? 384000 : (picked?.context_window ?? 200000)
+			});
+			c.silentModelView = 1;
+			feed({
+				type: 'model_view',
+				active_effort: eff,
+				models: list.map((m) => ({
+					model: m.name,
+					label: (m as { display_name?: string }).display_name ?? m.name,
+					active: m.name === activeName,
+					context_window: m.context_window ?? 0,
+					max_output_tokens: 0,
+					reasoning_efforts: isGw ? ['low', 'medium', 'high'] : (m.reasoning_efforts ?? [])
+				}))
+			});
+		};
+	}
+	async function syncPreviewModels() {
+		if (!gatewayModels) return;
+		try {
+			const [live, cfg] = await Promise.all([fetchMonoizeModels(), readConfig()]);
+			if (!live.length) return;
+			const liveById = new Map(live.map((m) => [m.id, m]));
+			const savedNames = Array.isArray(cfg.lynshen_models)
+				? (cfg.lynshen_models as { name?: unknown }[]).map((m) => String(m.name ?? '')).filter(Boolean)
+				: [];
+			const offer = newlyOffered(live.map((m) => m.id), cfg);
+			const base = savedNames.length ? savedNames.filter((n) => liveById.has(n)) : live.map((m) => m.id);
+			const nextIds = [...new Set([...base, ...offer.fresh.filter((n) => !base.includes(n))])];
+			activeModelIds = nextIds;
+			providersList = [
+				{
+					id: 'monoize',
+					name: 'LynShen',
+					base_url: 'https://api.lynshen.org/v1',
+					format: 'responses',
+					models: nextIds.map((name) => {
+						const m = liveById.get(name);
+						const routes = m?.providers ?? (withChannels ? channelRoutes[name] : undefined);
+						return { name, display_name: name, ...(routes ? { routes } : {}) };
+					})
+				},
+				...(multiAgent ? byokProviders : [])
+			];
+			if (session.backendId !== 'lynshen' || (session.chat.provider && session.chat.provider !== 'monoize' && session.chat.provider !== 'lynshen')) return;
+			const cur = session.chat.model;
+			const nextActive = nextIds.includes(cur) ? cur : (nextIds[0] ?? cur);
+			const eff = session.chat.effort || 'medium';
+			if (nextActive && nextActive !== cur) {
+				feed({ type: 'model_status', provider: 'monoize', model: nextActive, model_label: nextActive, reasoning_effort: eff, reasoning_efforts: ['low', 'medium', 'high'], state: 'ready', context_window: 384000 });
+			}
+			session.chat.silentModelView = 1;
+			feed({ type: 'model_view', active_effort: eff, models: nextIds.map((model) => ({ model, active: model === nextActive, context_window: liveById.get(model)?.context_window ?? 0, max_output_tokens: 0, reasoning_efforts: ['low', 'medium', 'high'] })) });
+		} catch (e) {
+			console.warn('preview model sync failed', e);
+		}
+	}
 	if (gatewayModels) {
 		feed({ type: 'model_status', provider: 'monoize', model: 'deepseek-v4.1-flash', model_label: 'deepseek-v4.1-flash', reasoning_effort: 'medium', reasoning_efforts: ['low', 'medium', 'high'], state: 'ready', context_window: 384000 });
 		session.chat.silentModelView = 1;
@@ -699,10 +1013,80 @@
 	}
 	if (deliverMode === 'old') daemonState.old = true;
 	if (deliverMode !== null) void daemon.connect();
-	if (mode.has('cards') || mode.has('styles') || mode.has('recap') || queueMode !== null || mode.has('openfile') || deliverMode !== null || acpMode || mode.has('tui')) {
+	if (mode.has('cards') || mode.has('styles') || mode.has('recap') || queueMode !== null || mode.has('openfile') || deliverMode !== null || acpMode || mode.has('tui') || gatewayModels) {
 		clearDraft(session.id);
 		const adapter = adapterFor(session.id);
-		if (adapter) adapter.encodeOp = (op: Op) => (sent.push(op), []);
+		if (adapter) {
+			adapter.encodeOp = (op: Op) => {
+				sent.push(op);
+				if (multiAgent && op.op === 'set_session_option') {
+					session.chat.sessionOptions = session.chat.sessionOptions.map((o) =>
+						o.id === op.id ? { ...o, value: op.value as never } : o
+					);
+				}
+				if (multiAgent && op.op === 'command' && typeof op.input === 'string') {
+					const cmd = op.input.trim();
+					if (cmd === '/effort ultracode on' || cmd === '/effort ultracode off') {
+						session.chat.ultracode = cmd.endsWith('on');
+					} else if (cmd === '/fast on' || cmd === '/fast off') {
+						session.chat.fast = cmd.endsWith('on');
+					} else if (cmd.startsWith('/model ') && session.backendId !== 'lynshen') {
+						const [nextModel, nextEffort] = cmd.slice('/model '.length).trim().split(/\s+/);
+						const list = session.chat.modelCatalog;
+						const picked = list.find((m) => m.model === nextModel);
+						if (picked) {
+							const eff = nextEffort || session.chat.effort || 'medium';
+							setTimeout(() => {
+								feed({
+									type: 'model_status',
+									provider: session.backendId,
+									model: picked.vendor || picked.model,
+									model_label: picked.label || picked.model,
+									reasoning_effort: eff,
+									reasoning_efforts: picked.reasoning_efforts ?? ['low', 'medium', 'high'],
+									...(session.backendId === 'claude' ? { ultracode_available: true, fast_available: true } : {}),
+									state: 'ready',
+									context_window: picked.context_window ?? 200000
+								});
+								session.chat.silentModelView = 1;
+								feed({
+									type: 'model_view',
+									active_effort: eff,
+									models: list.map((m) => ({ ...m, active: m.model === nextModel }))
+								});
+							}, 20);
+						}
+					}
+				}
+				if (gatewayModels && session.backendId === 'lynshen' && op.op === 'command' && typeof op.input === 'string' && op.input.startsWith('/model ')) {
+					const [nextModel, nextEffort] = op.input.slice('/model '.length).trim().split(/\s+/);
+					const curProvider = session.chat.provider || 'monoize';
+					if (curProvider === 'monoize' || curProvider === 'lynshen') {
+						if (nextModel && activeModelIds.includes(nextModel)) {
+							const eff = nextEffort || session.chat.effort || 'medium';
+							setTimeout(() => {
+								feed({ type: 'model_status', provider: curProvider, model: nextModel, model_label: nextModel, reasoning_effort: eff, reasoning_efforts: ['low', 'medium', 'high'], state: 'ready', context_window: 384000 });
+								session.chat.silentModelView = 1;
+								feed({ type: 'model_view', active_effort: eff, models: activeModelIds.map((model) => ({ model, active: model === nextModel, context_window: 0, max_output_tokens: 0, reasoning_efforts: ['low', 'medium', 'high'] })) });
+							}, 20);
+						}
+					} else {
+						const list = session.chat.modelCatalog;
+						const picked = list.find((m) => m.model === nextModel);
+						if (picked) {
+							const effs = picked.reasoning_efforts ?? [];
+							const eff = nextEffort && effs.includes(nextEffort) ? nextEffort : (effs.includes(session.chat.effort) ? session.chat.effort : (effs[0] ?? ''));
+							setTimeout(() => {
+								feed({ type: 'model_status', provider: curProvider, model: picked.model, model_label: picked.label || picked.model, reasoning_effort: eff, reasoning_efforts: effs, state: 'ready', context_window: picked.context_window ?? 200000 });
+								session.chat.silentModelView = 1;
+								feed({ type: 'model_view', active_effort: eff, models: list.map((m) => ({ ...m, active: m.model === nextModel })) });
+							}, 20);
+						}
+					}
+				}
+				return [];
+			};
+		}
 	}
 	Object.assign(window, { __shellChat: session.chat, __shellSession: session.id, __shellStore: store, __opened: opened, __sent: sent });
 	// ?shell&devserver: the daemon lists no server when the window connects,
@@ -754,6 +1138,10 @@
 		Object.assign(window, { __prefs: prefs, __chat: session.chat, __editor: editorStore });
 		// As +page.svelte does once the sign-in is known.
 		if (mode.has('trial')) Object.assign(window, { __trial: trial, __trialDone: trial.signedIn() });
+		if (gatewayModels) {
+			registerGatewayRefresh(() => void syncPreviewModels());
+			return () => registerGatewayRefresh(null);
+		}
 	});
 </script>
 
@@ -773,7 +1161,7 @@
 		{session}
 		{store}
 		isActive
-		providers={gatewayModels ? ['monoize'] : []}
+		providers={gatewayModels ? (multiAgent ? ['monoize', ...byokProviders.map((p) => p.id)] : ['monoize']) : []}
 		{providersList}
 		onOpenTrace={mode.has('cards') ? () => opened.push('trace') : undefined}
 		onOpenTeam={mode.has('cards') ? () => opened.push('team') : undefined}
@@ -788,6 +1176,14 @@
 <Toaster />
 <CornerNotices />
 <TrialGrantCard />
+{#if modelSetup.open}
+	<ModelSetup
+		onClose={() => {
+			modelSetup.open = false;
+			void syncPreviewModels();
+		}}
+	/>
+{/if}
 <div class="app">
 	<TitleBar
 		leftWidth={settings || !collapsed ? NAV_W : SIDEBAR_RAIL_WIDTH}

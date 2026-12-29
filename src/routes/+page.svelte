@@ -1,6 +1,7 @@
 <script lang="ts">
 	import { refreshMonoizeCatalog } from '$lib/providers/monoize';
 	import { catalogRefresher } from '$lib/providers/catalogRefresh';
+	import { registerGatewayRefresh } from '$lib/models/pickerState.svelte';
 	import { DaemonSync } from '$lib/daemonSync.svelte';
 	import { onMount, tick, untrack } from 'svelte';
 	import { crossfade } from '$lib/ui/viewTransition';
@@ -552,14 +553,15 @@
 	let providerLoad = 0;
 	// The gateway's model list, read again while the app runs (the model
 	// market changes there; a signed-in desktop follows without signing in
-	// again): with the provider list, when the window gains focus (at most
-	// once a minute) and every 10 minutes. Signed out, or failing: quiet.
+	// again): with the provider list, when a picker opens or the window gains
+	// focus (at most once every 5s), and every 30s while visible.
 	const gatewayModels = catalogRefresher({
 		refresh: async () => (await readAuthProviders()).includes('monoize') && (await refreshMonoizeCatalog()),
 		// Running conversations re-read config.json's list.
-		onChanged: reloadModelLists
+		onChanged: reloadModelLists,
+		minInterval: 5_000
 	});
-	/** Reads the gateway's list unless it was read in the last minute; a
+	/** Reads the gateway's list unless it was read in the last 5s; a
 	 *  change rebuilds the pickers' provider list. */
 	function refreshGatewayModels() {
 		void gatewayModels.run().then((changed) => {
@@ -1799,10 +1801,18 @@
 			const updateEvery = setInterval(() => {
 				void updater.check(true, true);
 				void teamSwitch.refresh();
-				refreshGatewayModels();
 			}, 10 * 60 * 1000);
-			cleanups.push(() => clearTimeout(updateTimer), () => clearInterval(updateEvery));
-			// Back to the app: the gateway's model list again (at most once a minute).
+			const modelsEvery = setInterval(() => {
+				if (!document.hidden) refreshGatewayModels();
+			}, 30_000);
+			registerGatewayRefresh(refreshGatewayModels);
+			cleanups.push(
+				() => clearTimeout(updateTimer),
+				() => clearInterval(updateEvery),
+				() => clearInterval(modelsEvery),
+				() => registerGatewayRefresh(null)
+			);
+			// Back to the app: the gateway's model list again (at most once every 5s).
 			window.addEventListener('focus', refreshGatewayModels);
 			cleanups.push(() => window.removeEventListener('focus', refreshGatewayModels));
 			loadProviders();

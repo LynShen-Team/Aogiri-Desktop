@@ -945,6 +945,32 @@
 		});
 	});
 
+	const CODEX_LOGINS = new Set(['openai-codex', 'openai-codex-device']);
+	const customProvidersList = $derived(
+		providersList.filter(
+			(pv) => providers.includes(pv.id) && !isGateway(pv.id) && !CODEX_LOGINS.has(pv.id) && pv.models.length > 0
+		)
+	);
+	const gatewayProviderOpt = $derived(
+		providersList.find((pv) => pv.id === 'monoize' && providers.includes('monoize')) ??
+			providersList.find((pv) => pv.id === 'lynshen' && providers.includes('lynshen')) ??
+			null
+	);
+	const lastProviderModel = new Map<string, { model: string; effort: string }>();
+	async function switchComposerProvider(providerId: string) {
+		const pv = providersList.find((p) => p.id === providerId);
+		if (!pv || !pv.models.length) return;
+		if (chat.backendId === 'lynshen' && chat.provider && chat.model) {
+			lastProviderModel.set(chat.provider, { model: chat.model, effort: chat.effort });
+		}
+		if (session.backendId !== 'lynshen') {
+			await store.switchBackend(session.id, 'lynshen');
+		}
+		const prev = lastProviderModel.get(pv.id);
+		const target = prev && pv.models.some((m) => m.name === prev.model) ? prev : { model: pv.models[0].name, effort: undefined };
+		await store.switchProvider(session.id, pv, target.model, target.effort);
+	}
+
 	// The model button's name: the catalog's, or one read from the id, as the
 	// model pickers show it (src/lib/models). Claude Code / Codex keep theirs.
 	/** On the 赛博鸡蛋 tokens: the round's model it runs on (as picked, or as the engine reports it). */
@@ -2307,6 +2333,9 @@
 			repoName={project?.name ?? ''}
 			onBranchChanged={refreshGitBranch}
 			onBackend={(b, acpAgent) => store.switchBackend(session.id, b, acpAgent)}
+			customProviders={customProvidersList}
+			gatewayProvider={gatewayProviderOpt}
+			onProvider={switchComposerProvider}
 			onSessionOption={(id, value) => send({ op: 'set_session_option', id, value })}
 			onContinueOnLynShen={canContinueOnLynShen ? continueOnLynShenHere : undefined}
 			bind:pickerQuery

@@ -35,7 +35,14 @@
 	import ModeMenu, { type ModeItem } from '$lib/composer/ModeMenu.svelte';
 	import EffortMenu from '$lib/composer/EffortMenu.svelte';
 	import BackendIcon from '$lib/BackendIcon.svelte';
-	import { clipboardFilePaths, listFiles, saveTempFile, saveTempImage, transcribeAudio } from '$lib/protocol';
+	import Vendor from '$lib/Vendor.svelte';
+	import { acpAgentsList, checkBackend, clipboardFilePaths, listFiles, saveTempFile, saveTempImage, transcribeAudio, type AcpAgent } from '$lib/protocol';
+	import { loadBackendSettings, versionLabel } from '$lib/backends/settings';
+	import { builtinAgents, builtinRef, confirmNoApprovals, loadBuiltinAgents, type AcpBuiltin } from '$lib/acpBuiltins.svelte';
+	import { isOpencodeAgent } from '$lib/backends/acp-agents';
+	import { agentChips } from '$lib/composer/agentChips';
+	import AgentMenu from '$lib/composer/AgentMenu.svelte';
+	import { onMount } from 'svelte';
 	import { fileUris, imageExt, MAX_PASTE_BYTES, pasteRoute, type PasteData } from '$lib/composer/paste';
 	import { VoiceRecorder } from '$lib/audio';
 	import VoiceWave from '$lib/composer/VoiceWave.svelte';
@@ -60,7 +67,7 @@
 	import { approvalModeKeys, buildApproveOp, nextApprovalMode, type ApprovalMode, type ApproveOp } from '$lib/approval';
 	import { commandsIsolated, onWindows } from '$lib/sandbox/request';
 	import ShieldSlashIcon from 'phosphor-svelte/lib/ShieldSlashIcon';
-	import { caps, BACKEND_LABELS, type AcpAgentRef, type BackendId } from '$lib/backends';
+	import { caps, CAPS, NATIVE_BACKEND_IDS, BACKEND_LABELS, type AcpAgentRef, type BackendId } from '$lib/backends';
 	import { styleDescription, styleName } from '$lib/styles';
 	import { isGateway } from '$lib/models/catalog';
 	import { trial } from '$lib/trial.svelte';
@@ -90,6 +97,9 @@
 		repoName = '',
 		onBranchChanged,
 		onBackend,
+		customProviders = [],
+		gatewayProvider = null,
+		onProvider,
 		onSessionOption,
 		onContinueOnLynShen,
 		onSubmit,
@@ -155,6 +165,9 @@
 		/** A branch was switched to or created from the chip. */
 		onBranchChanged?: () => void;
 		onBackend?: (b: BackendId, acpAgent?: AcpAgentRef) => void | Promise<void>;
+		customProviders?: { id: string; name?: string; models: { name: string }[] }[];
+		gatewayProvider?: { id: string; name?: string; models: { name: string }[] } | null;
+		onProvider?: (providerId: string) => void | Promise<void>;
 		/** ACP: sets one of the agent's settings (see ModelMenu). */
 		onSessionOption?: (id: string, value: string | boolean) => void;
 		/** A started Claude Code / Codex conversation: continue it on LynShen. */
@@ -199,12 +212,120 @@
 	// agents without a model catalog (ACP) — the rail inside it is the only
 	// way to pick a coding agent.
 	let modelOpen = $state(false);
+	let agentMenuOpen = $state(false);
+	let agentButton = $state<HTMLButtonElement>();
 	const modelPopoverVisible = $derived(modelOpen);
+
+	// Agent availability (best-effort) and registered ACP agents so the
+	// dedicated [Engine ▾] button in the footer bar knows what can switch.
+	let probe = $state<Partial<Record<BackendId, { found: boolean; usable: boolean; version: string }>>>({});
+	let acpAgents = $state<AcpAgent[]>([]);
+	onMount(() => {
+		if (backendLocked) return;
+		const settings = loadBackendSettings();
+		for (const id of NATIVE_BACKEND_IDS) {
+			checkBackend(id, settings.paths[id])
+				.then((s) => (probe[id] = { found: s.found, usable: s.found && s.signed_in !== false, version: versionLabel(s) }))
+				.catch(() => {});
+		}
+		acpAgentsList()
+			.then((a) => (acpAgents = a))
+			.catch(() => {});
+		void loadBuiltinAgents();
+	});
+	const shownNative = $derived(NATIVE_BACKEND_IDS.filter((id) => id === 'lynshen' || id === chat.backendId || probe[id]?.usable));
+	const chips = $derived(agentChips(builtinAgents.list, acpAgents, chat.backendId === 'acp' ? chat.acpAgentId : undefined));
+	const activeCustomProvider = $derived(
+		chat.backendId === 'lynshen' && chat.provider && !isGateway(chat.provider)
+			? (customProviders.find((p) => p.id === chat.provider) ?? null)
+			: null
+	);
+	const canSwitchProvider = $derived(chat.backendId === 'lynshen' && !!onProvider && customProviders.length > 0);
+	const canSwitchAgent = $derived(
+		(!backendLocked && !!onBackend && shownNative.length + chips.ready.length + chips.unavailable.length + customProviders.length > 1) ||
+			canSwitchProvider
+	);
+	const canCarry = $derived(backendLocked && !!onContinueOnLynShen);
+	const showAgentButton = $derived(canSwitchAgent || canCarry || chat.backendId !== 'lynshen' || !!activeCustomProvider);
+	const engineLabel = $derived(
+		activeCustomProvider
+			? activeCustomProvider.name || activeCustomProvider.id
+			: chat.backendId === 'acp'
+				? chat.acpAgentName || BACKEND_LABELS.acp
+				: BACKEND_LABELS[chat.backendId]
+	);
+
+	let switchingAgent = $state(false);
+	async function pickNativeAgent(id: BackendId) {
+		if (switchingAgent) return;
+		if (id === 'lynshen' && chat.backendId === 'lynshen' && activeCustomProvider && gatewayProvider) {
+			switchingAgent = true;
+			try {
+				await onProvider?.(gatewayProvider.id);
+				agentMenuOpen = false;
+			} finally {
+				switchingAgent = false;
+			}
+			return;
+		}
+		if (id === chat.backendId) return;
+		switchingAgent = true;
+		try {
+			await onBackend?.(id);
+			agentMenuOpen = false;
+			if (CAPS[id].modelPicker) onModel();
+		} finally {
+			switchingAgent = false;
+		}
+	}
+	async function pickProvider(providerId: string) {
+		if (switchingAgent || (chat.backendId === 'lynshen' && chat.provider === providerId)) return;
+		switchingAgent = true;
+		try {
+			await onProvider?.(providerId);
+			agentMenuOpen = false;
+		} finally {
+			switchingAgent = false;
+		}
+	}
+	async function pickAcpAgent(agent: AcpAgent) {
+		if (switchingAgent || (chat.backendId === 'acp' && chat.acpAgentId === agent.id)) return;
+		switchingAgent = true;
+		try {
+			await onBackend?.('acp', { id: agent.id, name: agent.name, ...(isOpencodeAgent(agent) ? { opencode: true } : {}) });
+			agentMenuOpen = false;
+		} finally {
+			switchingAgent = false;
+		}
+	}
+	async function pickBuiltinAgent(agent: AcpBuiltin) {
+		if (switchingAgent || agent.status !== 'ready' || (chat.backendId === 'acp' && chat.acpAgentId === agent.id)) return;
+		if (!agent.approvals && !(await confirmNoApprovals(agent.name))) return;
+		switchingAgent = true;
+		try {
+			await onBackend?.('acp', builtinRef(agent));
+			agentMenuOpen = false;
+		} finally {
+			switchingAgent = false;
+		}
+	}
+	function toggleAgentMenu() {
+		if (agentMenuOpen) {
+			agentMenuOpen = false;
+			return;
+		}
+		showAdd = false;
+		showApproval = false;
+		effortOpen = false;
+		if (modelPopoverVisible) closeModelPopover();
+		agentMenuOpen = true;
+	}
 	function toggleModelPopover() {
 		if (modelPopoverVisible) {
 			closeModelPopover();
 			return;
 		}
+		agentMenuOpen = false;
 		showAdd = false;
 		showApproval = false;
 		effortOpen = false;
@@ -219,10 +340,11 @@
 	// (ACP agents — `modelOpen` is ours, not chat.picker). Capture phase so the
 	// key never reaches the pane's window handler or the editor.
 	function onWindowKeyCapture(e: KeyboardEvent) {
-		if (e.key === 'Escape' && (modelPopoverVisible || showAdd || effortOpen)) {
+		if (e.key === 'Escape' && (modelPopoverVisible || agentMenuOpen || showAdd || effortOpen)) {
 			e.preventDefault();
 			e.stopPropagation();
 			if (modelPopoverVisible) closeModelPopover();
+			agentMenuOpen = false;
 			showAdd = false;
 			effortOpen = false;
 		}
@@ -252,6 +374,14 @@
 
 	// Capability gating for the session's engine backend (lynshen = everything).
 	const bcaps = $derived(caps(chat));
+	const showModelButton = $derived(chat.efforts.length > 0 || bcaps.modelPicker || gateway !== null || chat.sessionOptions.length > 0);
+	const modelButtonLabel = $derived(
+		eggModel
+			? `${t('egg.title')} · ${eggModel}`
+			: !bcaps.modelPicker && (chat.sessionOptions.length > 0 || gateway !== null)
+				? t('models.agentOptions')
+				: modelDisplayName || stripGroupSuffix(chat.modelLabel || '') || chat.model || backendLabel
+	);
 	// What the queue tray offers: every row action on a daemon with the
 	// `queue` feature, else what that daemon took before (composer/queue.ts).
 	const queue = $derived(queueActions(chat.backendId, bcaps, engineHas('queue'), engineAtLeast(UNQUEUE_SINCE)));
@@ -400,7 +530,7 @@
 	}
 	// Exposed to the page (⇧⌘M): opens the model menu when the session has one.
 	export function openModelMenu() {
-		if ((chat.efforts.length || bcaps.modelPicker || !backendLocked || onContinueOnLynShen || chat.sessionOptions.length) && !modelPopoverVisible) toggleModelPopover();
+		if (showModelButton && !modelPopoverVisible) toggleModelPopover();
 	}
 	// Exposed to the page: drop a web-element reference chip at the caret.
 	export function insertToken(token: string) {
@@ -1131,8 +1261,57 @@
 		{#if chat.backendId === 'acp' && chat.agentApprovals === false}
 			<span class="fbtn static noappr" role="note" title={t('chat.noApprovalHint')}>{t('chat.noApproval')}</span>
 		{/if}
-		{#if chat.efforts.length || bcaps.modelPicker || !backendLocked || gateway !== null || onContinueOnLynShen || chat.sessionOptions.length}
-			<!-- The model button opens the model menu (agent, model, effort, provider). -->
+		{#if showAgentButton}
+			{#if canSwitchAgent || canCarry}
+				<button
+					class="fbtn agent-btn"
+					class:on={agentMenuOpen}
+					bind:this={agentButton}
+					onclick={toggleAgentMenu}
+					title={t('chat.switchBackend')}
+					aria-haspopup="menu"
+					aria-expanded={agentMenuOpen}
+				>
+					{#if activeCustomProvider}
+						<Vendor model={activeCustomProvider.models[0]?.name || activeCustomProvider.id} size={14} />
+					{:else}
+						<BackendIcon backend={chat.backendId} agent={chat.acpAgentId} size={14} />
+					{/if}
+					<span class="aname">{engineLabel}</span>
+					<CaretDownIcon size={12} class="car" />
+				</button>
+			{:else}
+				<span class="fbtn static agent-btn">
+					{#if activeCustomProvider}
+						<Vendor model={activeCustomProvider.models[0]?.name || activeCustomProvider.id} size={14} />
+					{:else}
+						<BackendIcon backend={chat.backendId} agent={chat.acpAgentId} size={14} />
+					{/if}
+					<span class="aname">{engineLabel}</span>
+				</span>
+			{/if}
+		{/if}
+		{#if agentMenuOpen}
+			<AgentMenu
+				{chat}
+				{backendLocked}
+				{shownNative}
+				{chips}
+				{probe}
+				{customProviders}
+				{gatewayProvider}
+				switching={switchingAgent}
+				anchor={agentButton}
+				onClose={() => (agentMenuOpen = false)}
+				onPickNative={pickNativeAgent}
+				onPickAcp={pickAcpAgent}
+				onPickBuiltin={pickBuiltinAgent}
+				onPickProvider={pickProvider}
+				{onContinueOnLynShen}
+			/>
+		{/if}
+		{#if showModelButton}
+			<!-- The model button opens the model menu (models, channels, switches). -->
 			<button
 				class="fbtn model"
 				class:on={modelPopoverVisible}
@@ -1143,11 +1322,11 @@
 				aria-haspopup="dialog"
 				aria-expanded={modelPopoverVisible}
 			>
-				{#key chat.model}
+				{#key `${chat.backendId}:${chat.model}`}
 					<span class="mswap">
 						{#if eggModel}<EggIcon size={14} />
-						{:else if chat.backendId !== 'lynshen'}<BackendIcon backend={chat.backendId} agent={chat.acpAgentId} size={14} />{/if}
-						<span class="m">{eggModel ? `${t('egg.title')} · ${eggModel}` : modelDisplayName || stripGroupSuffix(chat.modelLabel || '') || chat.model || backendLabel}</span>
+						{:else if !showAgentButton && chat.backendId !== 'lynshen'}<BackendIcon backend={chat.backendId} agent={chat.acpAgentId} size={14} />{/if}
+						<span class="m">{modelButtonLabel}</span>
 					</span>
 				{/key}
 				{#if chat.ultracode}<span class="u">Ultracode</span>{/if}
@@ -1155,7 +1334,7 @@
 			</button>
 		{:else if chat.model}
 			<span class="fbtn model static"
-				><BackendIcon backend={chat.backendId} agent={chat.acpAgentId} size={14} /><span class="m">{modelDisplayName || stripGroupSuffix(chat.modelLabel || '') || chat.model}</span></span
+				>{#if !showAgentButton}<BackendIcon backend={chat.backendId} agent={chat.acpAgentId} size={14} />{/if}<span class="m">{modelDisplayName || stripGroupSuffix(chat.modelLabel || '') || chat.model}</span></span
 			>
 		{/if}
 		{#if eggModel}
@@ -1549,6 +1728,15 @@
 	.fspace {
 		flex: 1;
 		min-width: 8px;
+	}
+	.fbtn.agent-btn {
+		flex-shrink: 0;
+	}
+	.fbtn.agent-btn .aname {
+		max-width: 140px;
+		overflow: hidden;
+		text-overflow: ellipsis;
+		white-space: nowrap;
 	}
 	.fbtn.model {
 		flex-shrink: 1;
