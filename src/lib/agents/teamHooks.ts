@@ -19,7 +19,7 @@ const isObject = (v: unknown): v is Record<string, unknown> => !!v && typeof v =
 /** The commands of one hook key as the engine reads them (entries without a
  *  command are left out of the list, not out of the file). */
 export function listHooks(hooks: Record<string, unknown>, key: TeamHook): HookCommand[] {
-	const list = Array.isArray(hooks[key]) ? (hooks[key] as unknown[]) : [];
+	const list = isObject(hooks) && Array.isArray(hooks[key]) ? (hooks[key] as unknown[]) : [];
 	const out: HookCommand[] = [];
 	list.forEach((entry, index) => {
 		if (!isObject(entry) || typeof entry.command !== 'string' || !entry.command.trim()) return;

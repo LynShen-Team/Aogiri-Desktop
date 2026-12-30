@@ -135,11 +135,13 @@
 	let hooksError = $state('');
 	let hooksBusy = $state(false);
 	let drafts = $state<Record<TeamHook, string>>({ task_completed: '', agent_idle: '' });
+	const asObject = (v: unknown): Record<string, unknown> =>
+		v && typeof v === 'object' && !Array.isArray(v) ? (v as Record<string, unknown>) : {};
 
 	async function loadHooks() {
 		hooksBusy = true;
 		try {
-			hooks = await readHooks();
+			hooks = asObject(await readHooks());
 			hooksError = '';
 		} catch (e) {
 			hooksError = String(e);
@@ -154,7 +156,7 @@
 	async function changeHook(key: TeamHook, change: (fresh: Record<string, unknown>) => unknown[] | null): Promise<boolean> {
 		hooksBusy = true;
 		try {
-			const fresh = await readHooks();
+			const fresh = asObject(await readHooks());
 			const next = change(fresh);
 			if (!next || !validHookList(next)) {
 				hooks = fresh;
