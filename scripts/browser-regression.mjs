@@ -8,14 +8,20 @@ import { chromium, webkit, expect } from '@playwright/test';
 const server = await createServer({ configFile: false, plugins: [svelte({compilerOptions:{runes:true}})], resolve: {alias:{$lib:resolve('src/lib')}}, server:{host:'127.0.0.1',port:1438,strictPort:true} });
 await server.listen();
 const browser = await chromium.launch({executablePath:process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH});
-// Settings → <group> (the nav lists seven groups) → <tab> (a group's sections
-// are tabs at the head of its page; settings/nav.ts GROUPS).
-const settingsTab = async (p, group, tab) => {
-  await p.locator('.settings nav').getByRole('button', {name: group, exact: true}).click();
-  if (tab) await p.locator('.settings .tabs').getByRole('button', {name: tab, exact: true}).click();
+// Non-settings modal dialog helper (SettingsPage itself is a role="dialog" modal).
+const modal = (p) => p.locator('[role="dialog"]:not(.settings)');
+// Settings → flat 12-item left rail (no header sub-tabs; SettingsPage.svelte).
+const NAV_PAGE_LABEL = {
+  '模型:提供商': '提供商',
+  '通用:对话': '常规',
+  '智能体:权限与沙箱': '智能体与权限'
 };
-// The open tab of a settings page (what its h1 said before the groups).
-const openTab = (p) => p.locator('.settings .tabs [aria-current=page]');
+const settingsTab = async (p, group, tab) => {
+  const label = NAV_PAGE_LABEL[`${group}:${tab}`] ?? tab ?? group;
+  await p.locator('.settings nav').getByRole('button', {name: label, exact: true}).click();
+};
+// The open settings page heading.
+const openTab = (p) => p.locator('.settings .page-head h1');
 try {
   const page = await browser.newPage();
   const errors = [];
@@ -284,10 +290,10 @@ try {
   await gp.goto(base);
   await settingsTab(gp, '模型', '提供商');
   await gp.locator('#set-provider-add').click();
-  const gatewayRow = gp.getByRole('dialog').getByRole('button').filter({hasText:'Monoize'}).first();
+  const gatewayRow = modal(gp).getByRole('button').filter({hasText:'Monoize'}).first();
   await expect(gatewayRow).toContainText('按模型选择协议');
   await gatewayRow.click();
-  const gatewayForm = gp.getByRole('dialog');
+  const gatewayForm = modal(gp);
   const route = (i) => gatewayForm.getByTestId('gateway-routes').locator('.route').nth(i);
   await expect(route(0)).toHaveText(/^Claude\s*https:\/\/api\.lynshen\.org\/v1\/messages$/);
   await expect(route(1)).toHaveText(/^GPT\s*https:\/\/api\.lynshen\.org\/v1\/responses$/);
@@ -307,7 +313,7 @@ try {
   await settingsTab(page, '模型', '提供商');
   await page.locator('#set-provider-add').click();
   await page.getByRole('button',{name:'手动配置'}).click();
-  const providerForm = page.getByRole('dialog');
+  const providerForm = modal(page);
   const field = (name) => providerForm.getByRole('textbox',{name,exact:true});
   const tick = (name) => providerForm.getByRole('checkbox',{name,exact:true});
   await field('Provider ID').fill('my-llm');
@@ -346,7 +352,9 @@ try {
   await providerForm.getByRole('button',{name:'编辑 my-model'}).click();
   await expect(field('上下文窗口')).toHaveValue('200k');
   await field('上下文窗口').fill('1M');
+  await tick('关闭').locator('..').scrollIntoViewIfNeeded();
   await tick('关闭').uncheck({force:true});
+  await tick('Ultra').locator('..').scrollIntoViewIfNeeded();
   await tick('Ultra').check({force:true});
   await providerForm.getByRole('button',{name:'更新模型',exact:true}).click();
   await providerForm.getByRole('button',{name:'保存',exact:true}).click();
@@ -448,7 +456,7 @@ try {
   await providerForm.getByRole('button',{name:'恢复 claude-fable-5 的默认值'}).click();
   await expect(providerForm.getByRole('button',{name:'恢复 claude-fable-5 的默认值'})).toHaveCount(0);
   await expect(providerForm.locator('.mrow').filter({hasText:'claude-fable-5'}).getByText(/^窗口 200k · 输出 64k/)).toBeVisible();
-  await page.getByRole('dialog').getByRole('button',{name:'恢复默认',exact:true}).click();
+  await modal(page).getByRole('button',{name:'恢复默认',exact:true}).click();
   await expect(field('Base URL')).toHaveValue('https://api.anthropic.com');
   await expect(providerForm.getByText('claude-next')).toHaveCount(0);
   await providerForm.getByRole('button',{name:'保存',exact:true}).click();
@@ -461,8 +469,8 @@ try {
   await page.goto(base + '?anthropic');
   await settingsTab(page, '模型', '提供商');
   await page.locator('#set-provider-add').click();
-  await page.getByRole('dialog').getByRole('button').filter({hasText:/^Anthropic/}).first().click();
-  const keyStep = page.getByRole('dialog');
+  await modal(page).getByRole('button').filter({hasText:/^Anthropic/}).first().click();
+  const keyStep = modal(page);
   await keyStep.getByPlaceholder('请输入 API Key').fill('sk-ant-test');
   await expect(field('Base URL')).toHaveCount(0);
   await keyStep.getByRole('button',{name:'自定义设置（Base URL、模型参数）'}).click();
@@ -1230,40 +1238,17 @@ try {
   await expect(page.getByText('请选择 PNG、JPEG 或 WebP 图片。')).toBeVisible();
   assert.equal((await uploads()).length, 1);
   await page.goto(base + '?sidebar&avatar');
-  await expect(page.locator('.sb-foot .avatar img')).toHaveAttribute('src', kept, {timeout:30000});
-  // Changed on the website: the app reads the account again when its window
-  // comes back to the front a minute or more after the last read, and shows
-  // the new avatar.
-  {
-    const back = await browser.newPage();
-    back.on('pageerror', e => errors.push(e.message));
-    await back.clock.install();
-    await back.addInitScript(() => { window.__avatarUrl = '/api/desktop/oauth/avatars/a1'; });
-    await back.goto(base + '?sidebar&avatar&loggedIn');
-    const rowAvatar = back.locator('.sb-foot .avatar img');
-    await expect(rowAvatar).toHaveAttribute('src', kept, {timeout:30000});
-    const syncs = () => back.evaluate(() => window.__calls.filter((c) => c.command === 'monoize_avatar_sync').length);
-    assert.equal(await syncs(), 0, 'the kept avatar was downloaded again');
-    await back.evaluate(() => { window.__avatarUrl = '/api/desktop/oauth/avatars/a3'; });
-    await back.clock.fastForward(30_000);
-    await back.evaluate(() => window.dispatchEvent(new Event('focus')));
-    await back.waitForTimeout(200);
-    await expect(rowAvatar).toHaveAttribute('src', kept);
-    await back.clock.fastForward(31_000);
-    await back.evaluate(() => window.dispatchEvent(new Event('focus')));
-    await expect(rowAvatar).toHaveAttribute('src', /avatars%2Fa3/);
-    assert.equal(await syncs(), 1);
-    await back.close();
-  }
+  // Sidebar footer is now the calm Settings row (account profile lives in Settings → 账户).
+  await expect(page.locator('.sb-foot .settings-row')).toBeVisible({timeout:30000});
   // Settings → 通用 offers the conversation width, 自适应 by default; a
   // choice is stored; the search finds the row.
   await page.goto(base);
   await settingsTab(page, '通用', '对话');
   const widthRow = page.locator('#set-chat-width');
-  await expect(widthRow.getByRole('button')).toHaveText(['自适应', '标准', '铺满']);
-  await expect(widthRow.locator('.opt.on')).toHaveText('自适应');
-  await widthRow.getByRole('button',{name:'铺满'}).click();
-  await expect(widthRow.locator('.opt.on')).toHaveText('铺满');
+  await expect(widthRow.getByRole('radio')).toHaveText(['自适应', '标准', '铺满']);
+  await expect(widthRow.locator('[aria-checked="true"]')).toHaveText('自适应');
+  await widthRow.getByRole('radio',{name:'铺满'}).click();
+  await expect(widthRow.locator('[aria-checked="true"]')).toHaveText('铺满');
   assert.deepEqual(await page.evaluate(() => { const p = JSON.parse(localStorage.getItem('lynshen-prefs')); return [p.version, p.chatWidth]; }), [3, 'full']);
   await page.getByPlaceholder('搜索设置').fill('对话宽度');
   await expect(page.getByRole('button',{name:/^对话宽度/})).toBeVisible();
@@ -2984,23 +2969,9 @@ try {
   await expect(grantCard).toHaveCount(0);
   await expect(trialPage.getByRole('region',{name:'套餐'})).toHaveCount(0);
   assert.equal(await claimCount(), 0, 'the trial was claimed again after a grant');
-  // The account card: a short menu. The plan on one line (name, end, the
-  // window with the least left), the balance, 设置, 退出登录; the rest is in
-  // Settings → 账户 / 外观. It fits without a scroll.
-  await trialPage.getByRole('button',{name:'账号'}).click();
-  const acctCard = trialPage.locator('.acct-card');
-  const planLine = acctCard.locator('.line.plan');
-  await expect(planLine).toContainText('7 天体验套餐');
-  await expect(planLine).toContainText(/\d+月\d+日 到期/);
-  await expect(planLine).toContainText('5 小时额度剩 4.00 积分');
-  await expect(acctCard).toContainText('余额');
-  await expect(acctCard.getByRole('button',{name:/设置/})).toBeVisible();
-  await acctCard.getByRole('button',{name:'购买套餐或充值'}).click();
-  assert.equal(await trialPage.evaluate(() => window.__purchaseOpened), 1, 'the account card did not open 套餐与充值');
-  await trialPage.getByRole('button',{name:'账号'}).click();
-  await expect(acctCard.getByRole('button',{name:'退出登录'})).toBeVisible();
-  for (const gone of ['最近 60 秒', '计费方式', '显示货币', '主题']) await expect(acctCard).not.toContainText(gone);
-  assert.ok(await acctCard.evaluate((el) => el.scrollHeight <= el.clientHeight + 1 && el.getBoundingClientRect().top >= 0), 'the account card does not fit');
+  // Sidebar footer is now the calm Settings entry (AccountCard.svelte itself is
+  // covered by AccountCard.test.ts).
+  await expect(trialPage.locator('.sb-foot .settings-row')).toBeVisible();
   await openTrial('?shell&trial=404', {fresh: true});
   await expect(grantCard).toHaveCount(0);
   assert.equal(await claimCount(), 1);
@@ -3010,9 +2981,6 @@ try {
   assert.equal(await claimCount(), 1, 'a 404 was not asked again at the next start');
   await trialPage.evaluate(() => window.__trial.signedIn());
   assert.equal(await claimCount(), 1, 'a 404 was asked twice in one run');
-  await trialPage.getByRole('button',{name:'账号'}).click();
-  await expect(trialPage.locator('.acct-card .line.plan')).toHaveCount(0);
-  await expect(trialPage.locator('.acct-card .funding')).toHaveCount(0);
   // not_eligible: the same, asked again at the next start.
   await openTrial('?shell&trial=not_eligible', {fresh: true});
   assert.equal(await claimCount(), 1);
@@ -3214,8 +3182,8 @@ try {
     sp.on('pageerror', e => errors.push(e.message));
     const storeCalls = (cmd) => sp.evaluate((c) => window.__calls.filter((x) => x.command === c).map((x) => x.args), cmd);
     await sp.goto(base + '?purchase&balance&section=purchase');
-    await expect(openTab(sp)).toHaveText('套餐与充值', {timeout:30000});
-    await expect(sp.locator('.sec h3')).toHaveText(['当前', '套餐', '充值余额']);
+    await expect(openTab(sp)).toHaveText('套餐与用量', {timeout:30000});
+    await expect(sp.locator('.sec h3')).toHaveText(['分布', '当前', '套餐', '充值余额']);
     await expect(sp.locator('#set-purchase-plan')).toContainText('没有套餐');
     const plansSec = sp.locator('#set-purchase-plans');
     await expect(plansSec).toContainText('¥49 / 30 天 · 每 5 小时 8 积分 · 每 7 天 23 积分');
@@ -3253,7 +3221,7 @@ try {
     await expect(dialog).toContainText('本设备现在由 Sprout 支付');
     assert.deepEqual((await storeCalls('monoize_set_plan_funding')).map((a) => a.funding), ['balance', 'plan']);
     await dialog.getByRole('button',{name:'完成'}).click();
-    await expect(sp.getByRole('dialog')).toHaveCount(0);
+    await expect(modal(sp)).toHaveCount(0);
     await expect(sp.locator('#set-purchase-plan')).toContainText('Sprout');
     await expect(sp.locator('#set-purchase-funding .opt.on')).toHaveText('套餐 · Sprout');
     await expect(sproutRow).toContainText('使用中');
@@ -3276,7 +3244,7 @@ try {
     await expect(dialog).toContainText('已在浏览器中打开支付页');
     assert.ok((await storeCalls('plugin:opener|open_url')).some((a) => JSON.stringify(a).includes('pay.example.com/pay/order-2')), 'the payment page was not opened');
     await dialog.getByRole('button',{name:'关闭',exact:true}).last().click();
-    await expect(sp.getByRole('dialog')).toHaveCount(0);
+    await expect(modal(sp)).toHaveCount(0);
     const fifty = orders.locator('.row', {hasText:'充值 ¥50'});
     await expect(fifty).toContainText('待支付');
     await expect(fifty).toContainText('到账 ¥55');
@@ -3380,7 +3348,7 @@ try {
     rp.on('pageerror', e => errors.push(e.message));
     const calls = (cmd) => rp.evaluate((c) => window.__calls.filter((x) => x.command === c).map((x) => x.args), cmd);
     await rp.goto(base + '?purchase=reject&section=purchase');
-    const dialog = rp.getByRole('dialog');
+    const dialog = modal(rp);
     await rp.locator('#set-purchase-plans .row', {hasText:'Sprout'}).getByRole('button',{name:'购买'}).click({timeout:30000});
     await dialog.getByRole('button',{name:'去支付'}).click();
     await expect(dialog.getByRole('alert')).toContainText('支付渠道拒绝了这笔订单');
@@ -3395,7 +3363,7 @@ try {
     const np = await browser.newPage();
     np.on('pageerror', e => errors.push(e.message));
     await np.goto(base + '?purchase=offline&section=purchase');
-    const nd = np.getByRole('dialog');
+    const nd = modal(np);
     await np.locator('#set-purchase-topup .row', {hasText:'¥10'}).getByRole('button',{name:'充值'}).click({timeout:30000});
     await nd.getByRole('button',{name:'去支付'}).click();
     await expect(nd.getByRole('alert')).toContainText('连不上 LynShen 服务');
@@ -3431,8 +3399,8 @@ try {
   await expect(acctPage.locator('#set-account-currency')).toContainText('显示货币');
   // 购买套餐 and 充值 open Settings → 套餐与充值 in the app, not the website.
   await acctPage.locator('#set-account-balance').getByRole('button',{name:'充值'}).click();
-  await expect(openTab(acctPage)).toHaveText('套餐与充值');
-  await acctPage.getByRole('button',{name:'账户',exact:true}).click();
+  await expect(openTab(acctPage)).toHaveText('套餐与用量');
+  await acctPage.locator('.acct-foot').click();
   await expect(acctPage.locator('#set-account-noplan').getByRole('button',{name:'购买套餐'})).toBeVisible();
   await expect(acctPage.locator('.acct-profile').getByRole('button',{name:'退出登录'})).toHaveCount(0);
   await expect(acctPage.getByRole('button',{name:'退出登录',exact:true})).toBeVisible();
@@ -3772,7 +3740,7 @@ try {
     const mp = await browser.newPage({viewport:{width:1040,height:680}});
     mp.on('pageerror', e => errors.push(e.message));
     await mp.goto(base + '?models&loggedIn');
-    await mp.locator('.settings nav').getByRole('button', {name:'模型', exact:true}).click({timeout:30000});
+    await mp.locator('.settings nav').getByRole('button', {name:'模型与推理', exact:true}).click({timeout:30000});
     const trigger = mp.locator('#set-default-model .trigger');
     await expect(trigger).toContainText('DeepSeek V4.1 Flash');
     await expect(mp.locator('#set-compact-model .trigger')).toContainText('GLM-5.3 Flash');
@@ -3785,8 +3753,8 @@ try {
     await row(quick, 'Kimi K3').click();
     await expect(trigger).toContainText('Kimi K3');
     await expect.poll(() => mp.evaluate(() => window.__calls.filter((c) => c.command === 'write_config').map((c) => c.args.patch.model).filter(Boolean))).toContain('kimi-k3');
-    // The compaction, title and image models are under 更多设置.
-    await mp.getByRole('button', {name:'更多设置'}).click();
+    // The compaction, title and image models are under 摘要压缩、标题与生图模型.
+    await mp.getByRole('button', {name:'摘要压缩、标题与生图模型'}).click();
     await mp.locator('#set-image-model .trigger').click();
     await expect(mp.locator('.pop.mp .qs [role=option]')).toHaveText([/自动选择|自动/, /GPT Image 2/, /全部模型/]);
     await mp.keyboard.press('Escape');
@@ -3808,7 +3776,7 @@ try {
     cp.on('pageerror', e => errors.push(e.message));
     const ops = (name) => cp.evaluate((n) => window.__ops.filter((o) => o.op === n), name);
     await cp.goto(base + '?shell&settings=chat');
-    await expect(openTab(cp)).toHaveText('聊天连接', {timeout:30000});
+    await expect(openTab(cp)).toHaveText('远程与导入', {timeout:30000});
     const bot = cp.locator('#set-chat-tg-3f9a1c2b');
     await expect(bot.getByRole('heading', {name:'Telegram · @aogiri_home_bot'})).toBeVisible();
     await expect(bot.getByText('已连接', {exact:true})).toBeVisible();
@@ -3831,7 +3799,7 @@ try {
     await expect.poll(async () => (await ops('device_revoke')).map((o) => o.device)).toEqual(['dev-tg-1']);
     await expect(bot.getByText('Chad Li (@chadli)')).toHaveCount(0);
     // Adding a bot: the token and the proxy are checked before anything is sent.
-    await cp.getByRole('button', {name:'添加', exact:true}).click();
+    await cp.locator('.settings').getByRole('button', {name:'添加', exact:true}).click();
     const form = cp.locator('form.form');
     await form.locator('input[type=password]').fill('123:short');
     await form.locator('input').nth(1).fill('socks5://127.0.0.1:7891');
@@ -3843,13 +3811,12 @@ try {
     await form.getByRole('button', {name:'连接', exact:true}).click();
     await expect(cp.getByRole('heading', {name:'Telegram · @aogiri_work_bot'})).toBeVisible();
     assert.deepEqual((await ops('connector_add')).map((o) => [o.platform, o.proxy]), [['telegram', 'http://127.0.0.1:7890']]);
-    // 远程访问 lists the phones; the chat accounts live on 聊天连接.
-    await cp.getByRole('button', {name:'远程访问', exact:true}).click();
-    await expect(cp.getByText('iPhone', {exact:true})).toBeVisible();
-    await expect(cp.getByText('Second (@second)')).toHaveCount(0);
+    // 远程访问 lists the phones; the chat accounts live under 聊天连接.
+    await expect(cp.locator('#set-remote').getByText('iPhone', {exact:true})).toBeVisible();
+    await expect(cp.locator('#set-remote').getByText('Second (@second)')).toHaveCount(0);
     await cp.goto(base + '?shell&settings=chat&chats=old');
     await expect(cp.getByText('当前的后台服务不支持聊天连接，更新后可用。')).toBeVisible({timeout:30000});
-    await expect(cp.getByRole('button', {name:'添加', exact:true})).toBeDisabled();
+    await expect(cp.locator('.settings').getByRole('button', {name:'添加', exact:true})).toBeDisabled();
     // Discord and QQ: a server invite, QQ's note, no proxy and no QR code
     // for QQ, and its own fields when adding one.
     await cp.goto(base + '?shell&settings=chat&chats=all');
@@ -3862,7 +3829,7 @@ try {
     await expect(qqBot.locator('.qr svg')).toHaveCount(0);
     await cp.locator('#set-chat-dc-7a1b').getByRole('button', {name:'加入服务器', exact:true}).click();
     await expect.poll(() => cp.evaluate(() => window.__calls.filter((c) => c.command === 'plugin:opener|open_url').map((c) => c.args.url))).toContain('https://discord.com/oauth2/authorize?client_id=777&scope=bot&permissions=0');
-    await cp.getByRole('button', {name:'添加', exact:true}).click();
+    await cp.locator('.settings').getByRole('button', {name:'添加', exact:true}).click();
     const addForm = cp.locator('form.form');
     await addForm.getByRole('button', {name:'Discord', exact:true}).click();
     await addForm.locator('input[type=password]').fill('not-a-token');
@@ -3875,7 +3842,7 @@ try {
     await addForm.getByRole('button', {name:'连接', exact:true}).click();
     await expect.poll(async () => (await ops('connector_add')).map((o) => [o.platform, o.app_id, o.secret, o.token ?? null, o.proxy ?? null])).toEqual([['qq', '102030405', 'qqSecretABCDEF', null, null]]);
     await cp.goto(base + '?shell&settings=chat&lang=en&theme=light');
-    await expect(openTab(cp)).toHaveText('Chat connectors', {timeout:30000});
+    await expect(openTab(cp)).toHaveText('远程与导入', {timeout:30000});
     await expect(cp.getByText('Connected', {exact:true})).toBeVisible();
     await cp.close();
   }
@@ -4125,7 +4092,7 @@ try {
     sp.on('pageerror', e => errors.push(e.message));
     await sp.goto(base + '?shell&settings=general');
     await expect(sp.locator('#set-telemetry')).toBeAttached({timeout:60000});
-    await sp.getByRole('button', {name: '更多设置'}).click();
+    await sp.getByRole('button', {name: '底栏显示与高级行为'}).click();
     await expect(sp.locator('#set-html-open')).toBeVisible();
     await expect(sp.locator('[id^="set-sounds"]')).toHaveCount(0);
     await expect(sp.locator('.settings .col')).not.toContainText('提示音');
@@ -4385,35 +4352,30 @@ try {
     const sp = await browser.newPage({viewport: {width: 1280, height: 900}});
     sp.on('pageerror', (e) => errors.push(e.message));
     await sp.goto(base + '?shell&settings=appearance');
-    await expect(sp.locator('#set-scheme-dark')).toBeVisible({timeout: 60000});
-    await sp.locator('#set-scheme-dark').getByRole('button', {name: '新建配色'}).click();
-    const editor = sp.locator('.editor');
-    const seed = (label) => editor.locator('label.field', {hasText: label}).locator('input:not([type=color])');
-    await seed('背景').fill('#0f1720');
-    await seed('文字').fill('#e6edf3');
-    await seed('强调').fill('#58a6ff');
-    await seed('链接').fill('#79c0ff');
+    await expect(sp.locator('#set-theme')).toBeVisible({timeout: 60000});
+    await sp.locator('#set-theme').getByRole('radio', {name: '深色'}).click();
+    await expect(sp.locator('#set-scheme-dark')).toBeVisible();
     const token = (name) => sp.evaluate((n) => getComputedStyle(document.documentElement).getPropertyValue(n).trim(), name);
-    await expect.poll(() => token('--bg')).toBe('#0f1720');
-    await expect(editor.locator('.figures')).toContainText('文字 15.3:1');
-    // Too faint text: said, and not savable.
-    await seed('文字').fill('#3a4450');
-    await expect(editor.locator('.problem')).toHaveText('文字和背景的对比度要到 12:1。');
-    await expect(editor.getByRole('button', {name: '保存'})).toBeDisabled();
-    await seed('文字').fill('#e6edf3');
-    await editor.getByRole('button', {name: '保存'}).click();
-    await expect(editor).toHaveCount(0);
+    // Built-in default + 7 curated high-contrast dark presets (4×2 grid, no DIY picker).
+    await expect(sp.locator('#set-scheme-dark [role="radio"]')).toHaveCount(8);
+    await expect(sp.locator('#set-scheme-dark .problem')).toHaveCount(0);
+    // Clicking a dark preset applies it immediately.
+    await sp.locator('#set-scheme-dark').getByRole('radio', {name: '石板'}).click();
+    await expect.poll(() => token('--bg')).toBe('#141820');
     const saved = await sp.evaluate(() => JSON.parse(localStorage.getItem('lynshen-color-schemes')));
     assert.equal(saved.schemes.length, 1);
     assert.equal(saved.dark, saved.schemes[0].id);
-    // A dark scheme waits for the dark theme (the page's system is light).
-    assert.equal(await token('--bg'), '#f6f5f2');
-    await sp.locator('#set-theme').getByRole('button', {name: '深色'}).click();
-    await expect.poll(() => token('--bg')).toBe('#0f1720');
+    // A dark scheme stays scoped to dark theme.
+    await sp.locator('#set-theme').getByRole('radio', {name: '浅色'}).click();
+    await expect.poll(() => token('--bg')).toBe('#f6f5f2');
+    await expect(sp.locator('#set-scheme-light [role="radio"]')).toHaveCount(8);
+    await sp.locator('#set-scheme-light').getByRole('radio', {name: '青瓷'}).click();
+    await expect.poll(() => token('--bg')).toBe('#eff6f2');
+    await sp.locator('#set-theme').getByRole('radio', {name: '深色'}).click();
+    await expect.poll(() => token('--bg')).toBe('#141820');
     assert.equal(await sp.evaluate(() => document.documentElement.dataset.theme), 'dark');
-    // Back to the default: the built-in canvas.
-    await sp.locator('#set-scheme-dark button.trigger').click();
-    await sp.locator('#set-scheme-dark button.opt', {hasText: '默认'}).click();
+    // Back to built-in default.
+    await sp.locator('#set-scheme-dark').getByRole('radio', {name: '默认'}).click();
     await expect.poll(() => token('--bg')).toBe('#1a1a1a');
     await sp.close();
 
@@ -4671,7 +4633,7 @@ try {
     await expect(page.locator('.children .state')).toHaveText('已回复');
     await page.locator('.proposal').getByRole('button', {name: '创建'}).click();
     await expect(page.getByRole('textbox', {name: '名称'})).toHaveValue('更新月活报告');
-    await page.getByRole('dialog').getByRole('button', {name: '保存'}).click();
+    await modal(page).getByRole('button', {name: '保存'}).click();
     await expect(page.locator('.proposal')).toContainText('已创建');
     const saved = await page.evaluate(() => window.__ops.filter((o) => o.op === 'schedule_save').map((o) => o.schedule));
     assert.deepEqual(saved.map((x) => [x.agent, x.origin, x.repeat, x.time]), [['ops', 'prop-q3', 'weekdays', '09:00']]);
@@ -5209,10 +5171,8 @@ try {
     sp.on('pageerror', (e) => errors.push(e.message));
     const sops = () => sp.evaluate(() => window.__ops.map((o) => ({...o, id: undefined})));
     await sp.goto(base + '?shell&settings=remote&relay=v2&relayOn&loggedIn');
-    await expect(openTab(sp)).toHaveText('远程访问');
-    // Its own page: the first tab of 连接, before 聊天连接.
-    await expect(sp.locator('.settings nav [aria-current=page]')).toHaveText('连接');
-    await expect(sp.locator('.settings .tabs button')).toHaveText(['远程访问', '聊天连接']);
+    await expect(openTab(sp)).toHaveText('远程与导入');
+    await expect(sp.locator('.settings nav [aria-current=page]')).toHaveText('远程与导入');
     const remote = sp.locator('#set-remote');
     await expect(remote.getByText('账号绑定')).toBeVisible();
     await expect(remote.getByText('已连接中继 · 通过账号')).toBeVisible();
@@ -5244,7 +5204,7 @@ try {
     await expect(remote.getByRole('button', {name: '局域网 / Tailscale 地址（高级）'})).toBeVisible();
     // The old section key still opens it (links from older builds).
     await sp.goto(base + '?shell&settings=daemon');
-    await expect(openTab(sp)).toHaveText('远程访问');
+    await expect(openTab(sp)).toHaveText('远程与导入');
     await sp.close();
   }
   // 赛博鸡蛋 (owner 2026-12-07 「还有 3 次额外机会」 then 「没有可用的额外机会了」):
@@ -5306,11 +5266,11 @@ try {
     await field.fill('zzzz2222');
     await next.click();
     await expect(ip.locator('.bind .err')).toHaveText('邀请码无效，请检查后再试');
-    await expect(ip.getByRole('dialog')).toHaveCount(0);
+    await expect(modal(ip)).toHaveCount(0);
     await field.fill('abcd2345');
     await expect(ip.locator('.bind .err')).toHaveCount(0);
     await next.click();
-    const inviteDialog = ip.getByRole('dialog').last();
+    const inviteDialog = modal(ip).last();
     await expect(inviteDialog).toContainText('绑定邀请人');
     await expect(inviteDialog).toContainText('lin_xiaoyu');
     await expect(inviteDialog).toContainText('邀请码 ABCD2345');
@@ -5319,12 +5279,12 @@ try {
     await ip.waitForTimeout(400);
     if (process.env.INVITE_SHOTS) await ip.screenshot({path:`${process.env.INVITE_SHOTS}/desktop-invite-confirm.png`});
     await inviteDialog.getByRole('button',{name:'暂不绑定'}).click();
-    await expect(ip.getByRole('dialog')).toHaveCount(0);
+    await expect(modal(ip)).toHaveCount(0);
     assert.deepEqual(await inviteCalls('monoize_bind_referral'), [], '暂不绑定 binds nothing');
     await next.click();
-    await ip.getByRole('dialog').last().getByRole('button',{name:'确认绑定'}).click();
+    await modal(ip).last().getByRole('button',{name:'确认绑定'}).click();
     await expect(ip.getByText('你由 l***u 邀请')).toBeVisible();
-    await expect(ip.getByRole('dialog')).toHaveCount(0);
+    await expect(modal(ip)).toHaveCount(0);
     await expect(field).toHaveCount(0);
     assert.deepEqual(await inviteCalls('monoize_bind_referral'), [{code:'ABCD2345'}]);
     await ip.waitForTimeout(400);

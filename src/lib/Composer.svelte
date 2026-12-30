@@ -34,6 +34,7 @@
 	import { toast } from '$lib/ui/toast.svelte';
 	import ModeMenu, { type ModeItem } from '$lib/composer/ModeMenu.svelte';
 	import EffortMenu from '$lib/composer/EffortMenu.svelte';
+	import EffortGlyph from '$lib/composer/EffortGlyph.svelte';
 	import BackendIcon from '$lib/BackendIcon.svelte';
 	import Vendor from '$lib/Vendor.svelte';
 	import { acpAgentsList, checkBackend, clipboardFilePaths, listFiles, saveTempFile, saveTempImage, transcribeAudio, type AcpAgent } from '$lib/protocol';
@@ -60,7 +61,7 @@
 	import { planQuota } from '$lib/composer/quota';
 	import ComposerTray, { type TrayItem, type TraySection } from '$lib/composer/ComposerTray.svelte';
 	import { answerStep, startFlow, togglePick, type QuestionFlow } from '$lib/composer/tray';
-	import { effortLabel } from '$lib/composer/effort';
+	import { effortLabel, effortTierLevel } from '$lib/composer/effort';
 	import { stripGroupSuffix, type ModelRow } from '$lib/composer/modelRows';
 	import type { ChatState } from '$lib/chat.svelte';
 	import { imageViewer } from '$lib/ui/imageViewer.svelte';
@@ -1365,22 +1366,29 @@
 				onRefreshModels={() => onModel()}
 			/>
 		{/if}
-		{#if chat.efforts.length}
-			<span class="anchor">
+		{#if chat.efforts.length && !(chat.efforts.length === 1 && chat.efforts[0] === 'none')}
+			{@const effLevel = effortTierLevel(chat.effort, chat.efforts)}
+			{@const effAccent = modelColor(chat.model)}
+			<span class="anchor effort-anchor">
 				<button
 					class="fbtn effort"
 					class:on={effortOpen}
+					class:high={effLevel === 3}
+					class:top={isTopEffort(chat.effort, chat.efforts) && chat.efforts.length > 1}
 					class:pending={effortDisabled}
+					data-effort-level={effLevel}
+					style:--effort-accent={effAccent || 'var(--accent)'}
 					onclick={toggleEffort}
 					title={t('chat.effortTitle')}
 					aria-haspopup="dialog"
 					aria-expanded={effortOpen}
 				>
-					{#key chat.effort}<span
-							class="e"
-							class:effort-max={isTopEffort(chat.effort, chat.efforts)}
-							style:--effort-accent={modelColor(chat.model) || 'var(--text)'}>{effortLabel(chat.effort) || t('chat.effortTitle')}</span
-						>{/key}<CaretDownIcon size={12} class="car" />
+					<EffortGlyph level={effLevel} accent={effAccent || 'var(--accent)'} size={15} animated={true} />
+					<span
+						class="e"
+						class:effort-max={isTopEffort(chat.effort, chat.efforts)}
+						style:--effort-accent="var(--logo-light)">{effortLabel(chat.effort) || t('chat.effortTitle')}</span
+					><CaretDownIcon size={12} class="car" />
 				</button>
 				{#if effortOpen}
 					<EffortMenu
@@ -1388,7 +1396,7 @@
 						effort={chat.effort}
 						unset={chat.effortDefault}
 						disabled={effortDisabled}
-						accent={modelColor(chat.model)}
+						accent={effAccent}
 						onEffort={setEffort}
 						onClose={() => (effortOpen = false)}
 					/>
@@ -1619,6 +1627,9 @@
 		display: inline-flex;
 		min-width: 0;
 	}
+	.effort-anchor {
+		flex-shrink: 0;
+	}
 	/* Every footer control is a text dropdown: 28px, --fs-xs, --dim, a
 	   --surface2 fill on hover, no border. */
 	.fbtn {
@@ -1733,7 +1744,8 @@
 		min-width: 8px;
 	}
 	.fbtn.agent-btn {
-		flex-shrink: 0;
+		flex-shrink: 1;
+		min-width: 0;
 	}
 	.fbtn.agent-btn .aname {
 		max-width: 140px;
@@ -1743,6 +1755,7 @@
 	}
 	.fbtn.model {
 		flex-shrink: 1;
+		min-width: 0;
 	}
 	.fbtn.model .m {
 		min-width: 0;
@@ -1770,8 +1783,78 @@
 	.fbtn.pending {
 		opacity: 0.6;
 	}
+	.fbtn.effort {
+		position: relative;
+		gap: 5px;
+		flex-shrink: 0;
+		min-width: 100px;
+		justify-content: center;
+		border-radius: var(--r-full);
+		padding: 0 9px 0 7px;
+		transition:
+			background var(--t-med) var(--ease-out),
+			color var(--t-fast) var(--ease-out),
+			box-shadow var(--t-med) var(--ease-out),
+			transform var(--t-fast) var(--ease-spring);
+	}
+	.fbtn.effort:active {
+		transform: scale(0.96);
+	}
+	/* High: quiet Aogiri neutral tonal emphasis, zero neon blue. */
+	.fbtn.effort.high {
+		color: var(--text);
+		background: var(--surface2);
+		box-shadow: inset 0 0 0 1px var(--hairline);
+	}
+	.fbtn.effort.high:hover,
+	.fbtn.effort.high.on {
+		box-shadow: inset 0 0 0 1px var(--border);
+	}
+	/* Top tier (Max / XHigh / Ultra): Aogiri warm amber lantern breath. */
+	.fbtn.effort.top {
+		color: var(--text);
+		background: color-mix(in oklab, var(--logo-light) 11%, transparent);
+		box-shadow: inset 0 0 0 1px color-mix(in oklab, var(--logo-light) 30%, transparent);
+		animation: effort-amber-breath 4.5s ease-in-out infinite;
+	}
+	.fbtn.effort.top:hover,
+	.fbtn.effort.top.on {
+		background: color-mix(in oklab, var(--logo-light) 16%, transparent);
+		box-shadow: inset 0 0 0 1px color-mix(in oklab, var(--logo-light) 44%, transparent);
+	}
+	.fbtn.effort .e.effort-max {
+		color: var(--logo-light);
+	}
 	.fbtn.effort .e {
-		animation: rise var(--t-fast) var(--ease-out);
+		white-space: nowrap;
+	}
+	@keyframes effort-amber-breath {
+		0%,
+		100% {
+			box-shadow: inset 0 0 0 1px color-mix(in oklab, var(--logo-light) 26%, transparent);
+		}
+		50% {
+			box-shadow:
+				inset 0 0 0 1px color-mix(in oklab, var(--logo-light) 46%, transparent),
+				0 0 10px color-mix(in oklab, var(--logo-light) 16%, transparent);
+		}
+	}
+	@media (prefers-reduced-motion: reduce) {
+		.fbtn.effort.top {
+			animation: none;
+		}
+	}
+	@keyframes effort-roll {
+		from {
+			opacity: 0;
+			transform: translateY(4px);
+			filter: blur(2px);
+		}
+		to {
+			opacity: 1;
+			transform: translateY(0);
+			filter: blur(0);
+		}
 	}
 
 	.queued {

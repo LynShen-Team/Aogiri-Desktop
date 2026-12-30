@@ -1,21 +1,23 @@
 <script lang="ts">
 	import { paneOut } from '$lib/ui/motion';
-	// The home page, as in Codex: a box to start a new conversation, then the
-	// agents, the projects and the most recent conversations (in a project or
-	// not). It covers the canvas; the sidebar stays.
+	import { untrack } from 'svelte';
+	import mark from '$lib/aogiri-mark.svg?raw';
 	import ArrowUpIcon from 'phosphor-svelte/lib/ArrowUpIcon';
 	import FolderIcon from 'phosphor-svelte/lib/FolderIcon';
 	import FolderPlusIcon from 'phosphor-svelte/lib/FolderPlusIcon';
-	import PlusIcon from 'phosphor-svelte/lib/PlusIcon';
 	import ChatCircleIcon from 'phosphor-svelte/lib/ChatCircleIcon';
 	import CaretDownIcon from 'phosphor-svelte/lib/CaretDownIcon';
+	import GitDiffIcon from 'phosphor-svelte/lib/GitDiffIcon';
+	import BugIcon from 'phosphor-svelte/lib/BugIcon';
+	import ListChecksIcon from 'phosphor-svelte/lib/ListChecksIcon';
+	import TreeStructureIcon from 'phosphor-svelte/lib/TreeStructureIcon';
 	import PopMenu from '$lib/ui/PopMenu.svelte';
-	import { t } from '$lib/i18n';
+	import { getLocale, t } from '$lib/i18n';
+	import { pickGreeting } from '$lib/greetings';
 	import { shownTitle } from '$lib/chat.svelte';
 	import { listedSessions } from '$lib/session.svelte';
 	import { lastActive, type Project } from '$lib/types';
 	import type { AgentView } from '$lib/agents.svelte';
-	import AgentAvatar from '$lib/AgentAvatar.svelte';
 	import SessionMark from '$lib/SessionMark.svelte';
 	import { sessionStatus } from '$lib/sessionStatus';
 	import { readConfig } from '$lib/protocol';
@@ -28,34 +30,59 @@
 
 	let {
 		projects,
-		agents = [],
-		agentsOn = false,
+		agents: _agents = [],
+		agentsOn: _agentsOn = false,
 		onStart,
 		onOpenSession,
 		onOpenProject,
 		onAddProject,
-		onOpenAgent,
+		onOpenAgent: _onOpenAgent = () => {},
 		modelPicker = false
 	}: {
 		projects: Project[];
+		/** Kept optional for callers passing legacy agent props. */
 		agents?: AgentView[];
-		/** The daemon is reachable, so agents can be listed and made. */
 		agentsOn?: boolean;
-		/** A new conversation with its first message, in `project` (none:
-		 *  outside any project), and the model picked for it (none: the
-		 *  engine's current one). */
 		onStart: (text: string, model?: string, project?: Project) => void;
 		onOpenSession: (id: string) => void;
 		onOpenProject: (p: Project) => void;
 		onAddProject: () => void;
-		onOpenAgent: (agent: AgentView) => void;
-		/** New conversations run on the native engine: its models can be
-		 *  picked here, before there is a conversation to pick them in. */
+		onOpenAgent?: (agent: AgentView) => void;
 		modelPicker?: boolean;
 	} = $props();
 
-	// The engine's models as config.json lists them (what its model menu
-	// shows), the current one first chosen. Reread each time the page shows.
+	// Randomized display headline — picks a fresh line on mount and whenever locale flips.
+	const locale = $derived(getLocale());
+	let greeting = $state('');
+	let greetingLocale = '';
+	$effect(() => {
+		const loc = locale;
+		untrack(() => {
+			if (greetingLocale !== loc) {
+				greeting = pickGreeting(loc);
+				greetingLocale = loc;
+			}
+		});
+	});
+
+	// Quick-start prompt chips in calm editorial voice.
+	const quickPrompts = $derived(
+		locale.startsWith('en')
+			? [
+					{ key: 'review', label: 'Review changes', icon: GitDiffIcon, text: 'Review the current uncommitted changes and flag any risks or improvements.' },
+					{ key: 'debug', label: 'Investigate bug', icon: BugIcon, text: 'Help me trace and fix this issue: ' },
+					{ key: 'plan', label: 'Plan a feature', icon: ListChecksIcon, text: 'Break down a clear implementation plan for: ' },
+					{ key: 'explain', label: 'Explain architecture', icon: TreeStructureIcon, text: 'Walk me through the architecture and key data flows of this project.' }
+				]
+			: [
+					{ key: 'review', label: '审查改动', icon: GitDiffIcon, text: '帮我审查当前未提交的改动，指出潜在风险和可以改进的地方。' },
+					{ key: 'debug', label: '排查报错', icon: BugIcon, text: '帮我排查并定位这个问题：' },
+					{ key: 'plan', label: '规划方案', icon: ListChecksIcon, text: '请先帮我梳理一份清晰的实施方案：' },
+					{ key: 'explain', label: '解释架构', icon: TreeStructureIcon, text: '带我快速理清这个项目的目录结构、核心模块与数据流。' }
+				]
+	);
+
+	// The engine's models as config.json lists them (what its model menu shows).
 	type HomeModel = { name: string; label: string; window: number; efforts?: string[] };
 	let models = $state<HomeModel[]>([]);
 	let provider = $state('');
@@ -81,8 +108,6 @@
 			.catch(() => {});
 	});
 	const shownModel = $derived(models.find((m) => m.name === model));
-	// The same pickers as the composer's (src/lib/models): the quick
-	// switcher, and the full browser from it.
 	const items = $derived(
 		itemsFromOptions(
 			models.map((m) => ({ provider, name: m.name, display_name: m.label, context_window: m.window, reasoning_efforts: m.efforts })),
@@ -96,18 +121,27 @@
 	$effect(() => {
 		box?.focus();
 	});
-	// Where it starts (D12): outside any project unless one is picked here.
+
 	const NONE = '\u0000none';
+	const OPEN = '\u0000open';
 	let place = $state<string>(NONE);
 	let placeOpen = $state(false);
 	const placeProject = $derived(projects.find((p) => p.id === place && !p.chats && !p.home && !p.stale));
 	const short = (path: string) => path.replace(/^(\/Users|\/home)\/[^/]+/, '~').replace(/^[A-Za-z]:\\Users\\[^\\]+/, '~');
-	const OPEN = '\u0000open';
+
 	function pickPlace(key: string) {
 		placeOpen = false;
 		if (key === OPEN) return onAddProject();
 		place = key;
 		box?.focus();
+	}
+	function usePrompt(prompt: string) {
+		text = prompt;
+		box?.focus();
+		requestAnimationFrame(() => {
+			if (!box) return;
+			box.setSelectionRange(prompt.length, prompt.length);
+		});
 	}
 	function start() {
 		const message = text.trim();
@@ -123,7 +157,7 @@
 	}
 
 	const codeProjects = $derived(projects.filter((p) => !p.chats && !p.home));
-	const RECENT = 8;
+	const RECENT = 6;
 	const recent = $derived(
 		projects
 			.filter((p) => !p.chats && !p.stale)
@@ -133,8 +167,17 @@
 			.sort((a, b) => b.at - a.at || a.i - b.i)
 			.slice(0, RECENT)
 	);
+	const metaLine = $derived.by(() => {
+		const pCount = codeProjects.length;
+		const rCount = recent.length;
+		if (locale.startsWith('en')) {
+			if (!pCount && !rCount) return 'Press Enter to start a new conversation';
+			return `${pCount} ${pCount === 1 ? 'project' : 'projects'} · ${rCount} recent ${rCount === 1 ? 'chat' : 'chats'}`;
+		}
+		if (!pCount && !rCount) return '按 Enter 开始新对话';
+		return `${pCount} 个项目 · ${rCount} 段最近对话`;
+	});
 
-	/** "3 分钟前" style, from the session's last activity. */
 	function ago(at: number): string {
 		if (!at) return '';
 		const minutes = Math.round((Date.now() - at) / 60_000);
@@ -148,70 +191,111 @@
 </script>
 
 <div class="home-page" out:paneOut|global>
-	<div class="col">
-		<h1>{t('shell.home.greeting')}</h1>
-		<div class="start">
-			<textarea
-				bind:this={box}
-				bind:value={text}
-				class="below"
-				rows="3"
-				placeholder={t('chat.composerPlaceholder')}
-				onkeydown={onKey}
-			></textarea>
-			<div class="place-anchor" class:after={modelPicker && !!shownModel}>
-				<button class="place" class:on={placeOpen} onclick={() => (placeOpen = !placeOpen)} aria-haspopup="menu" aria-expanded={placeOpen} aria-label={t('shell.home.place')} title={placeProject?.path ?? t('shell.projectPick.noneHint')}>
-					{#if placeProject}<FolderIcon size={14} color={placeProject.color} />{:else}<ChatCircleIcon size={14} />{/if}
-					<span class="pname">{placeProject?.name ?? t('shell.projectPick.none')}</span>
-					<CaretDownIcon size={10} />
-				</button>
-				{#if placeOpen}
-					<PopMenu
-						placement="down-left"
-						items={[
-							{ key: NONE, label: t('shell.projectPick.none'), desc: t('shell.projectPick.noneHint'), icon: ChatCircleIcon, checked: !placeProject },
-							...codeProjects.filter((p) => !p.stale).map((p) => ({ key: p.id, label: p.name, desc: short(p.path), icon: FolderIcon, checked: p.id === placeProject?.id })),
-							{ key: OPEN, label: t('shell.startPicker.openFolder'), icon: FolderPlusIcon }
-						]}
-						onSelect={pickPlace}
-						onClose={() => (placeOpen = false)}
-					/>
-				{/if}
+	<div class="home-inner">
+		<header class="hero">
+			<div class="emblem" aria-hidden="true">
+				<span class="emblem-mark">{@html mark}</span>
 			</div>
-			{#if modelPicker && shownModel}
-				<div class="model-anchor">
-					<ModelPicker
-						variant="inline"
-						{items}
-						value={model}
-						label={t('shell.home.model')}
-						onChange={(v) => {
-							model = v;
-							picked = true;
-							box?.focus();
-						}}
-					/>
+			<h1>{greeting || t('shell.home.greeting')}</h1>
+			<p class="hero-sub">{metaLine}</p>
+		</header>
+
+		<div class="composer-wrap">
+			<div class="start">
+				<textarea
+					bind:this={box}
+					bind:value={text}
+					rows="3"
+					placeholder={t('chat.composerPlaceholder')}
+					onkeydown={onKey}
+				></textarea>
+				<div class="bar">
+					<div class="bar-left">
+						<div class="place-anchor">
+							<button
+								class="place"
+								class:on={placeOpen}
+								onclick={() => (placeOpen = !placeOpen)}
+								aria-haspopup="menu"
+								aria-expanded={placeOpen}
+								aria-label={t('shell.home.place')}
+								title={placeProject?.path ?? t('shell.projectPick.noneHint')}
+							>
+								{#if placeProject}<FolderIcon size={14} color={placeProject.color} />{:else}<ChatCircleIcon size={14} />{/if}
+								<span class="pname">{placeProject?.name ?? t('shell.projectPick.none')}</span>
+								<CaretDownIcon size={10} />
+							</button>
+							{#if placeOpen}
+								<PopMenu
+									placement="down-left"
+									items={[
+										{ key: NONE, label: t('shell.projectPick.none'), desc: t('shell.projectPick.noneHint'), icon: ChatCircleIcon, checked: !placeProject },
+										...codeProjects.filter((p) => !p.stale).map((p) => ({ key: p.id, label: p.name, desc: short(p.path), icon: FolderIcon, checked: p.id === placeProject?.id })),
+										{ key: OPEN, label: t('shell.startPicker.openFolder'), icon: FolderPlusIcon }
+									]}
+									onSelect={pickPlace}
+									onClose={() => (placeOpen = false)}
+								/>
+							{/if}
+						</div>
+						{#if modelPicker && shownModel}
+							<div class="model-anchor">
+								<ModelPicker
+									variant="inline"
+									{items}
+									value={model}
+									label={t('shell.home.model')}
+									onChange={(v) => {
+										model = v;
+										picked = true;
+										box?.focus();
+									}}
+								/>
+							</div>
+						{/if}
+					</div>
+					<button
+						class="send"
+						disabled={!text.trim()}
+						onclick={start}
+						aria-label={t('chat.sendTitle')}
+						title={t('chat.sendTitle')}
+					>
+						<ArrowUpIcon size={15} weight="bold" />
+					</button>
 				</div>
-			{/if}
-			<button class="send" disabled={!text.trim()} onclick={start} aria-label={t('chat.sendTitle')} title={t('chat.sendTitle')}>
-				<ArrowUpIcon size={16} weight="bold" />
-			</button>
+			</div>
+
+			<div class="chips" role="group" aria-label={locale.startsWith('en') ? 'Quick prompts' : '快速开始'}>
+				{#each quickPrompts as chip (chip.key)}
+					{@const Icon = chip.icon}
+					<button type="button" class="chip" onclick={() => usePrompt(chip.text)}>
+						<Icon size={13} />
+						<span>{chip.label}</span>
+					</button>
+				{/each}
+			</div>
 		</div>
 
-		{#if agentsOn && agents.length}
-			<section>
+		<div class="overview">
+			<section class="group">
 				<div class="head">
-					<h2>{t('shell.home.agents')}</h2>
+					<h2>{t('shell.home.projects')}</h2>
+					<button class="act" onclick={onAddProject}>
+						<FolderPlusIcon size={13} />
+						<span>{t('shell.home.openProject')}</span>
+					</button>
 				</div>
-				{#if agents.length}
-					<div class="grid">
-						{#each agents as a (a.id)}
-							<button class="card" onclick={() => onOpenAgent(a)}>
-								<AgentAvatar agent={a} size={22} />
-								<span class="card-txt">
-									<span class="card-title">{a.name}</span>
-									{#if a.summary}<span class="card-sub">{a.summary}</span>{/if}
+				{#if codeProjects.length}
+					<div class="card-list">
+						{#each codeProjects as p (p.id)}
+							<button class="row" class:stale={p.stale} onclick={() => onOpenProject(p)} title={p.path}>
+								<span class="row-ico"><FolderIcon size={16} color={p.color} /></span>
+								<span class="row-txt">
+									<span class="row-title">{p.name}</span>
+									<span class="row-sub">{short(p.path)}</span>
 								</span>
+								<span class="row-pill">{count(p)}</span>
 							</button>
 						{/each}
 					</div>
@@ -219,48 +303,31 @@
 					<p class="empty">{t('shell.home.empty')}</p>
 				{/if}
 			</section>
-		{/if}
 
-		<section>
-			<div class="head">
-				<h2>{t('shell.home.projects')}</h2>
-				<button class="act" onclick={onAddProject}><FolderPlusIcon size={14} />{t('shell.home.openProject')}</button>
-			</div>
-			{#if codeProjects.length}
-				<div class="grid">
-					{#each codeProjects as p (p.id)}
-						<button class="card" class:stale={p.stale} onclick={() => onOpenProject(p)} title={p.path}>
-							<FolderIcon size={20} color={p.color} />
-							<span class="card-txt">
-								<span class="card-title">{p.name}</span>
-								<span class="card-sub">{t('shell.home.sessions', { n: count(p) })}</span>
-							</span>
-						</button>
-					{/each}
+			<section class="group">
+				<div class="head">
+					<h2>{t('shell.home.recent')}</h2>
 				</div>
-			{:else}
-				<p class="empty">{t('shell.home.empty')}</p>
-			{/if}
-		</section>
-
-		<section>
-			<div class="head"><h2>{t('shell.home.recent')}</h2></div>
-			{#if recent.length}
-				<div class="list">
-					{#each recent as x (x.s.id)}
-						<button class="item" onclick={() => onOpenSession(x.s.id)}>
-							<ChatCircleIcon size={16} />
-							<span class="item-title">{shownTitle(x.s.chat.title)}</span>
-							<SessionMark status={sessionStatus(x.s.chat)} />
-							<span class="item-where">{x.p.home ? t('shell.home.standalone') : x.p.name}</span>
-							<span class="item-at">{ago(x.at)}</span>
-						</button>
-					{/each}
-				</div>
-			{:else}
-				<p class="empty">{t('shell.home.noChats')}</p>
-			{/if}
-		</section>
+				{#if recent.length}
+					<div class="card-list">
+						{#each recent as x (x.s.id)}
+							<button class="row" onclick={() => onOpenSession(x.s.id)}>
+								<span class="row-mark">
+									<SessionMark status={sessionStatus(x.s.chat)} />
+								</span>
+								<span class="row-txt">
+									<span class="row-title">{shownTitle(x.s.chat.title)}</span>
+									<span class="row-sub">{x.p.home ? t('shell.home.standalone') : x.p.name}</span>
+								</span>
+								<span class="row-at">{ago(x.at)}</span>
+							</button>
+						{/each}
+					</div>
+				{:else}
+					<p class="empty">{t('shell.home.noChats')}</p>
+				{/if}
+			</section>
+		</div>
 	</div>
 </div>
 
@@ -273,38 +340,88 @@
 		background: var(--bg);
 		animation: pane-in var(--t-med) var(--ease-out);
 	}
-	.col {
-		max-width: 760px;
+	.home-inner {
+		max-width: 860px;
 		margin: 0 auto;
-		padding: 72px 32px 80px;
+		padding: 64px 32px 80px;
+		display: flex;
+		flex-direction: column;
+		align-items: center;
 	}
-	/* The empty-conversation greeting, a display moment (design.md, "Type"). */
-	h1 {
-		margin: 0 0 24px;
-		font-family: var(--font-display);
-		font-size: var(--fs-2xl);
-		font-weight: 500;
-		line-height: 36px;
-		color: var(--text);
+	/* Calm editorial hero moment */
+	.hero {
+		display: flex;
+		flex-direction: column;
+		align-items: center;
 		text-align: center;
+		margin-bottom: 28px;
 	}
-	/* The start box: --panel, a 1px --border, --r-lg. */
-	.start {
+	.emblem {
 		position: relative;
+		display: inline-flex;
+		align-items: center;
+		justify-content: center;
+		width: 40px;
+		height: 40px;
+		margin-bottom: 16px;
+		border-radius: 13px;
+		background: var(--surface);
+		border: 1px solid var(--hairline);
+		box-shadow: 0 0 28px -8px color-mix(in oklab, var(--logo-light) 42%, transparent);
+	}
+	.emblem-mark {
+		display: inline-flex;
+		width: 22px;
+		height: 22px;
+		color: var(--text);
+	}
+	.emblem-mark :global(svg) {
+		width: 100%;
+		height: 100%;
+	}
+	h1 {
+		margin: 0;
+		font-family: var(--font-display);
+		font-size: clamp(26px, 3vw, 34px);
+		font-weight: 500;
+		line-height: 1.24;
+		letter-spacing: -0.02em;
+		color: var(--text);
+	}
+	.hero-sub {
+		margin: 10px 0 0;
+		font-size: var(--fs-xs);
+		color: var(--dim2);
+		letter-spacing: 0.01em;
+	}
+
+	/* Elevated composer start card */
+	.composer-wrap {
+		width: 100%;
+		max-width: 680px;
+	}
+	.start {
+		display: flex;
+		flex-direction: column;
 		border: 1px solid var(--border);
-		border-radius: var(--r-lg);
+		border-radius: var(--r-2xl);
 		background: var(--panel);
 		box-shadow: var(--shadow-float);
-		transition: border-color var(--t-fast) var(--ease-base);
+		transition:
+			border-color var(--t-fast) var(--ease-base),
+			box-shadow var(--t-fast) var(--ease-base);
 	}
 	.start:focus-within {
 		border-color: var(--border-strong);
+		box-shadow:
+			var(--shadow-float),
+			0 0 0 3px color-mix(in oklab, var(--accent) 6%, transparent);
 	}
 	textarea {
 		display: block;
 		width: 100%;
-		min-height: 88px;
-		padding: 14px 52px 14px 16px;
+		min-height: 76px;
+		padding: 16px 18px 8px;
 		border: none;
 		background: none;
 		color: var(--text);
@@ -317,36 +434,45 @@
 	textarea::placeholder {
 		color: var(--dim2);
 	}
-	textarea.below {
-		padding-bottom: 48px;
+	.bar {
+		display: flex;
+		align-items: center;
+		justify-content: space-between;
+		gap: 8px;
+		padding: 6px 10px 10px 12px;
 	}
-	/* Where it starts, then the model, at the box's bottom left (the send
-	   button is at the right). */
+	.bar-left {
+		display: flex;
+		align-items: center;
+		flex-wrap: wrap;
+		gap: 4px;
+		min-width: 0;
+	}
 	.place-anchor {
-		position: absolute;
-		left: 10px;
-		bottom: 10px;
+		position: relative;
 		display: inline-flex;
 	}
-	.place-anchor.after {
-		left: auto;
-		right: 46px;
+	.model-anchor {
+		display: inline-flex;
+		align-items: center;
 	}
 	.place {
 		display: inline-flex;
 		align-items: center;
 		gap: 5px;
-		max-width: 240px;
+		max-width: 220px;
 		height: 28px;
-		padding: 0 8px;
+		padding: 0 9px;
 		border: none;
-		border-radius: var(--r-sm);
-		background: none;
+		border-radius: var(--r-full);
+		background: var(--surface);
 		color: var(--dim);
 		font: inherit;
 		font-size: var(--fs-xs);
 		cursor: pointer;
-		transition: background var(--t-fast) var(--ease-out);
+		transition:
+			background var(--t-fast) var(--ease-out),
+			color var(--t-fast) var(--ease-out);
 	}
 	.place:hover,
 	.place.on {
@@ -363,52 +489,111 @@
 		text-overflow: ellipsis;
 		white-space: nowrap;
 	}
-	/* The model, at the box's bottom left (the send button is at the right). */
-	.model-anchor {
-		position: absolute;
-		left: 10px;
-		bottom: 10px;
-	}
 	.send {
-		position: absolute;
-		right: 10px;
-		bottom: 10px;
 		display: inline-flex;
 		align-items: center;
 		justify-content: center;
-		width: 28px;
-		height: 28px;
+		width: 30px;
+		height: 30px;
+		flex-shrink: 0;
 		padding: 0;
 		border: none;
 		border-radius: var(--r-full);
 		background: var(--accent);
 		color: var(--on-accent);
 		cursor: pointer;
+		transition:
+			opacity var(--t-fast) var(--ease-out),
+			transform var(--t-fast) var(--ease-out);
+	}
+	.send:hover:not(:disabled) {
+		transform: translateY(-1px);
 	}
 	.send:disabled {
-		opacity: 0.3;
+		opacity: 0.28;
 		cursor: default;
 	}
-	section {
-		margin-top: 36px;
+
+	/* Quick-start starter chips */
+	.chips {
+		display: flex;
+		align-items: center;
+		justify-content: center;
+		flex-wrap: wrap;
+		gap: 8px;
+		margin-top: 14px;
+	}
+	.chip {
+		display: inline-flex;
+		align-items: center;
+		gap: 6px;
+		height: 30px;
+		padding: 0 12px;
+		border: 1px solid var(--hairline);
+		border-radius: var(--r-full);
+		background: var(--surface);
+		color: var(--dim);
+		font: inherit;
+		font-size: var(--fs-xs);
+		white-space: nowrap;
+		cursor: pointer;
+		transition:
+			background var(--t-fast) var(--ease-out),
+			border-color var(--t-fast) var(--ease-out),
+			color var(--t-fast) var(--ease-out);
+	}
+	.chip :global(svg) {
+		transition: transform 240ms cubic-bezier(0.34, 1.56, 0.64, 1);
+	}
+	.chip:hover {
+		background: var(--surface2);
+		border-color: var(--border);
+		color: var(--text);
+	}
+	.chip:hover :global(svg) {
+		transform: rotate(-10deg) scale(1.12);
+	}
+
+	/* Balanced two-column workspace overview */
+	.overview {
+		width: 100%;
+		margin-top: 38px;
+		display: grid;
+		grid-template-columns: repeat(2, minmax(0, 1fr));
+		gap: 16px;
+		align-items: start;
+	}
+	@media (max-width: 720px) {
+		.overview {
+			grid-template-columns: minmax(0, 1fr);
+		}
+	}
+	.group {
+		border: 1px solid var(--hairline);
+		border-radius: 14px;
+		background: var(--surface);
+		overflow: hidden;
 	}
 	.head {
 		display: flex;
 		align-items: center;
 		justify-content: space-between;
-		margin-bottom: 10px;
+		min-height: 40px;
+		padding: 0 12px 0 16px;
+		border-bottom: 1px solid var(--hairline);
 	}
 	h2 {
 		margin: 0;
 		font-size: var(--fs-xs);
 		font-weight: 600;
-		color: var(--dim2);
+		color: var(--dim);
 	}
 	.act {
 		display: inline-flex;
 		align-items: center;
 		gap: 4px;
-		padding: 4px 8px;
+		height: 26px;
+		padding: 0 8px;
 		border: none;
 		border-radius: var(--r-sm);
 		background: none;
@@ -416,24 +601,27 @@
 		font: inherit;
 		font-size: var(--fs-xs);
 		cursor: pointer;
+		transition:
+			background var(--t-fast) var(--ease-out),
+			color var(--t-fast) var(--ease-out);
 	}
 	.act:hover {
 		background: var(--surface2);
 		color: var(--text);
 	}
-	.grid {
-		display: grid;
-		grid-template-columns: repeat(auto-fill, minmax(200px, 1fr));
-		gap: 8px;
+	.card-list {
+		display: flex;
+		flex-direction: column;
 	}
-	.card {
+	.row {
 		display: flex;
 		align-items: center;
-		gap: 10px;
+		gap: 11px;
+		width: 100%;
 		min-width: 0;
-		padding: 10px 12px;
-		border: 1px solid var(--border);
-		border-radius: var(--r-lg);
+		padding: 11px 16px;
+		border: none;
+		border-top: 1px solid var(--hairline);
 		background: none;
 		color: var(--text);
 		font: inherit;
@@ -441,88 +629,94 @@
 		cursor: pointer;
 		transition: background var(--t-fast) var(--ease-out);
 	}
-	.card:hover {
+	.row:first-child {
+		border-top: none;
+	}
+	.row:hover {
 		background: var(--surface2);
 	}
-	.card.stale {
-		opacity: 0.55;
+	.row.stale {
+		opacity: 0.52;
 	}
-	.card > :global(svg) {
-		flex-shrink: 0;
-		color: var(--dim);
-	}
-	.card-txt {
-		display: flex;
-		flex-direction: column;
-		min-width: 0;
-	}
-	.card-title,
-	.card-sub,
-	.item-title {
-		overflow: hidden;
-		text-overflow: ellipsis;
-		white-space: nowrap;
-	}
-	.card-title {
-		font-size: var(--fs-sm);
-	}
-	.card-sub {
-		color: var(--dim2);
-		font-size: var(--fs-xs);
-	}
-	.list {
-		display: flex;
-		flex-direction: column;
-	}
-	.item {
-		display: flex;
+	.row-ico,
+	.row-mark {
+		display: inline-flex;
 		align-items: center;
-		gap: 8px;
-		min-height: 32px;
-		padding: 0 8px;
-		border: none;
-		border-radius: var(--r-sm);
-		background: none;
-		color: var(--text);
-		font: inherit;
-		font-size: var(--fs-sm);
-		text-align: left;
-		cursor: pointer;
-	}
-	.item:hover {
-		background: var(--surface2);
-	}
-	.item:focus-visible {
-		outline-offset: -2px;
-	}
-	.item > :global(svg) {
+		justify-content: center;
+		width: 24px;
+		height: 24px;
 		flex-shrink: 0;
+		border-radius: var(--r-sm);
+		background: color-mix(in oklab, var(--text) 4%, transparent);
 		color: var(--dim);
 	}
-	.item-title {
+	.row-ico :global(svg) {
+		transition: transform 220ms cubic-bezier(0.34, 1.56, 0.64, 1);
+	}
+	.row:hover .row-ico :global(svg) {
+		transform: translateY(-1px) scale(1.08);
+	}
+	.row-mark:empty {
+		background: none;
+		position: relative;
+	}
+	.row-mark:empty::before {
+		content: '';
+		width: 5px;
+		height: 5px;
+		border-radius: var(--r-full);
+		background: var(--border-strong);
+	}
+	.row-txt {
 		flex: 1;
+		display: flex;
+		flex-direction: column;
 		min-width: 0;
+		gap: 2px;
 	}
-	.item-where,
-	.item-at {
-		flex-shrink: 0;
-		color: var(--dim2);
-		font-size: var(--fs-xs);
-	}
-	.item-where {
-		max-width: 30%;
+	.row-title,
+	.row-sub {
 		overflow: hidden;
 		text-overflow: ellipsis;
 		white-space: nowrap;
 	}
-	.item-at {
-		min-width: 64px;
-		text-align: right;
+	.row-title {
+		font-size: var(--fs-sm);
+		font-weight: 500;
+		color: var(--text);
+		line-height: 1.3;
+	}
+	.row-sub {
+		font-size: var(--fs-2xs);
+		color: var(--dim2);
+		line-height: 1.3;
+	}
+	.row-pill {
+		flex-shrink: 0;
+		min-width: 22px;
+		height: 20px;
+		padding: 0 7px;
+		display: inline-flex;
+		align-items: center;
+		justify-content: center;
+		border-radius: var(--r-full);
+		background: color-mix(in oklab, var(--text) 5%, transparent);
+		color: var(--dim2);
+		font-size: var(--fs-2xs);
+		font-variant-numeric: tabular-nums;
+	}
+	.row-at {
+		flex-shrink: 0;
+		font-size: var(--fs-2xs);
+		color: var(--dim2);
+		font-variant-numeric: tabular-nums;
+		white-space: nowrap;
 	}
 	.empty {
 		margin: 0;
-		padding: 6px 2px;
+		padding: 24px 16px;
 		color: var(--dim2);
-		font-size: var(--fs-sm);
+		font-size: var(--fs-xs);
+		text-align: center;
 	}
 </style>

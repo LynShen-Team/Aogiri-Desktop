@@ -29,6 +29,9 @@ export const CHAT_SEED_RATIO = 0.58;
 /** A tool panel's share of the canvas when it opens beside a chat. */
 export const TOOL_SIDE_RATIO = 0.42;
 
+/** A tool panel's share of the canvas when it opens below a chat. */
+export const TOOL_BOTTOM_RATIO = 0.36;
+
 /** Narrowest chat leaf a tool panel may split: below it, the panel stacks. */
 export const TOOL_SPLIT_MIN_CHAT = 560;
 
@@ -116,12 +119,9 @@ export function reconcileLayout(
 }
 
 /** Where a subagent or tool window opens. `side`: as a tab of the one side
- *  column (the tile whose own + was used, `leafId`, when it holds no
- *  conversation, else the first tile holding none), split off to the right
- *  of the conversation (TOOL_SIDE_RATIO) only while there is none, or
- *  stacked on it when `split` is false (the canvas is too narrow for a split
- *  chat). `tab`: next to the conversation. A native TUI tab counts as a
- *  conversation. */
+ *  column (split off to the right of the conversation). `bottom`: as a tab
+ *  of a bottom pane split vertically under the conversation. `tab`: next to
+ *  the conversation. A native TUI tab counts as a conversation. */
 export function openElsewhere(
 	layout: TileLayout,
 	tab: TileTab,
@@ -131,12 +131,28 @@ export function openElsewhere(
 		leafId = null,
 		focused = null,
 		split = true
-	}: { place: 'side' | 'tab'; chatLeaf: string | null; leafId?: string | null; focused?: string | null; split?: boolean }
+	}: { place: 'side' | 'bottom' | 'tab'; chatLeaf: string | null; leafId?: string | null; focused?: string | null; split?: boolean }
 ): TileLayout {
 	if (place === 'tab') return openTab(layout, leafId ?? chatLeaf ?? focused, tab);
 	const hasChat = (leaf: { tabs: TileTab[] }) => leaf.tabs.some((x) => isConversation(x.panel));
 	const leaves = leavesOf(layout.root);
-	const side = leaves.find((l) => l.id === leafId && !hasChat(l)) ?? leaves.find((l) => !hasChat(l));
+	const isColBottom = (node: TileLayout['root'], targetId: string): boolean => {
+		if (!node || node.kind === 'leaf') return false;
+		if (node.dir === 'col' && leavesOf(node.b).some((l) => l.id === targetId)) return true;
+		return isColBottom(node.a, targetId) || isColBottom(node.b, targetId);
+	};
+	if (place === 'bottom') {
+		const bottom =
+			leaves.find((l) => l.id === leafId && !hasChat(l) && isColBottom(layout.root, l.id)) ??
+			leaves.find((l) => !hasChat(l) && isColBottom(layout.root, l.id));
+		if (bottom) return openTab(layout, bottom.id, tab);
+		const anchor = [chatLeaf, leafId, focused, leaves[0]?.id].find((id) => id && findLeaf(layout.root, id));
+		if (!anchor) return openTab(layout, focused, tab);
+		return split ? splitLeaf(layout, anchor, 'bottom', tab, TOOL_BOTTOM_RATIO).layout : openTab(layout, anchor, tab);
+	}
+	const side =
+		leaves.find((l) => l.id === leafId && !hasChat(l) && !isColBottom(layout.root, l.id)) ??
+		leaves.find((l) => !hasChat(l) && !isColBottom(layout.root, l.id));
 	if (side) return openTab(layout, side.id, tab);
 	const anchor = [chatLeaf, leafId, focused, leaves[0]?.id].find((id) => id && findLeaf(layout.root, id));
 	if (!anchor) return openTab(layout, focused, tab);

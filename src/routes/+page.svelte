@@ -106,6 +106,11 @@
 	import { canHandOffToTui, isValidResumeSessionId } from '$lib/tuiHandoff';
 	import type { TabIcon } from '$lib/workbench/tabChrome';
 	import Mosaic from '$lib/workbench/Mosaic.svelte';
+	import FloatingPanelModal from '$lib/workbench/FloatingPanelModal.svelte';
+	import { getPanelPlace, setPanelPlace } from '$lib/workbench/panelPlacement';
+	import AppWindowIcon from 'phosphor-svelte/lib/AppWindowIcon';
+	import ColumnsIcon from 'phosphor-svelte/lib/ColumnsIcon';
+	import RowsIcon from 'phosphor-svelte/lib/RowsIcon';
 	import HomePage from '$lib/HomePage.svelte';
 	import TitleBar from '$lib/shell/TitleBar.svelte';
 	import ProjectMenu from '$lib/shell/ProjectMenu.svelte';
@@ -130,7 +135,6 @@
 	import ProjectPickDialog from '$lib/ProjectPickDialog.svelte';
 	import { llmTarget as llmTargetOf } from '$lib/llmTarget';
 	import { setupCommand } from '$lib/forks';
-	import DeskPage from '$lib/DeskPage.svelte';
 	import CyberEggPage, { type EggSection } from '$lib/cyberEgg/CyberEggPage.svelte';
 	import { egg } from '$lib/cyberEgg/store.svelte';
 	import ProjectPage from '$lib/ProjectPage.svelte';
@@ -246,11 +250,16 @@
 		else if (kind === 'report') playSound('message');
 		const message = t(`shell.notify.${kind}`, { text });
 		if (!document.hasFocus()) void notify(agent, message);
-		// In front: a notice that leads to the agent on the workbench.
-		else
-			toast.info(`${agent} · ${message}`, {
-				action: { label: t('shell.desk.title'), run: () => openDesk(agentId ?? null) }
-			});
+		else {
+			const target = agentId ? agentDirectory.agents.find((a) => a.id === agentId) : undefined;
+			const latest = agentId ? agentDirectory.latestSession(agentId)?.session : undefined;
+			toast.info(
+				`${agent} · ${message}`,
+				target && latest
+					? { action: { label: t('shell.agents.open', { name: target.name }), run: () => openDaemonSession(latest, target.id) } }
+					: undefined
+			);
+		}
 	};
 	// A scheduled run failed, its task was switched off, or a time skipped.
 	agentDirectory.onScheduleEvent = (event) => {
@@ -258,10 +267,16 @@
 		const title = t(`shell.schedule.event.${event.kind}`, { name: event.name });
 		playSound('error');
 		if (!document.hasFocus()) void notify(title, event.detail);
-		else
-			toast[event.kind === 'stopped' ? 'error' : 'info'](`${title} · ${event.detail}`, {
-				action: { label: t('shell.desk.title'), run: () => openDesk(event.agent ?? null) }
-			});
+		else {
+			const target = event.agent ? agentDirectory.agents.find((a) => a.id === event.agent) : undefined;
+			const latest = event.agent ? agentDirectory.latestSession(event.agent)?.session : undefined;
+			toast[event.kind === 'stopped' ? 'error' : 'info'](
+				`${title} · ${event.detail}`,
+				target && latest
+					? { action: { label: t('shell.agents.open', { name: target.name }), run: () => openDaemonSession(latest, target.id) } }
+					: undefined
+			);
+		}
 	};
 	// A phone or browser of the account asks to connect (relay v2): the
 	// dialog shows over everything, and a system notification while the
@@ -275,18 +290,16 @@
 	let settingsSection = $state<SectionKey>('general');
 	function openSettings(section: SectionKey = 'general') {
 		settingsSection = section;
-		showDesk = false;
 		showEgg = false;
 		projectPageId = null;
 		showHome = false;
 		showSettings = true;
 	}
-	// The home page over the canvas (Agent / 项目 / 最近 and a box to start a
+	// The home page over the canvas (项目 / 最近 and a box to start a
 	// conversation); a session shown on the canvas closes it.
 	let showHome = $state(false);
 	function openHome() {
 		showSettings = false;
-		showDesk = false;
 		showEgg = false;
 		crossfade(() => {
 			projectPageId = null;
@@ -371,34 +384,29 @@
 	let feedbackVersion = $state(0);
 	// 「新建并行任务」对话框：为哪个（主仓库）项目开任务。
 	let taskDialogFor = $state<Project | null>(null);
-	// The workbench page, on the overview, one agent, or one of its sessions
-	// (agent sessions open only there, never on the canvas).
-	let showDesk = $state(false);
-	// 赛博鸡蛋, a full-panel page like the workbench (src/lib/cyberEgg).
+	// 赛博鸡蛋, a full-panel page (src/lib/cyberEgg).
 	let showEgg = $state(false);
 	let eggSection = $state<EggSection>('draw');
 	function openEgg(section: EggSection = 'draw') {
 		eggSection = section;
 		showSettings = false;
-		showDesk = false;
 		projectPageId = null;
 		showHome = false;
 		showEgg = true;
 	}
-	let deskAgent = $state<string | null>(null);
-	let deskSession = $state<string | null>(null);
-	let deskPage = $state<'overview' | 'requirements' | 'schedules'>('overview');
-	let deskRequirement = $state<string | null>(null);
-	let captureSignal = $state(0);
-	function openDesk(agent: string | null) {
-		deskAgent = agent;
-		deskSession = null;
+	// Open an agent's latest session directly in a regular canvas tab.
+	function openAgentLatest(agentId: string) {
+		const agent = agentDirectory.agents.find((a) => a.id === agentId);
+		if (!agent) return;
+		const latest = agentDirectory.latestSession(agent.id)?.session;
 		showSettings = false;
 		showEgg = false;
 		projectPageId = null;
 		showHome = false;
-		showDesk = true;
+		store.openAgentSession(agent, latest);
 	}
+	// Floating modal panel (when prefs.openElsewhere === 'modal' or popped out).
+	let modalPanel = $state<TileTab | null>(null);
 	// A project's page over the canvas (the sidebar stays); any session
 	// shown there closes it.
 	let projectPageId = $state<string | null>(null);
@@ -408,7 +416,6 @@
 	/** Files being dragged over the window, for the chat in front (0: none). */
 	let dragFiles = $state(0);
 	function openProjectPage(p: Project) {
-		showDesk = false;
 		showEgg = false;
 		showSettings = false;
 		crossfade(() => {
@@ -421,12 +428,9 @@
 		projectPageId = null;
 		showHome = false;
 	});
-	/** The project a new agent is created in ('' for none). */
-	/** The workbench's requirements page: one requirement, or the list. */
-	function openRequirements(id: string | null = null) {
-		openDesk(null);
-		deskPage = 'requirements';
-		deskRequirement = id;
+	/** Desktop Desk view has been removed; keep callback as a safe notice. */
+	function openRequirements(_id: string | null = null) {
+		toast.info(t('shell.requirement.pickProject'));
 	}
 
 	/** Starts a session on requirement `r`: a new draft in its project (or
@@ -460,7 +464,6 @@
 				session.requirement = r.id;
 				session.requirementStart = { plan: session.chat.approvalMode === 'plan' };
 			}
-			showDesk = false;
 			projectPageId = null;
 		} catch (e) {
 			toast.error(e instanceof Error ? e.message : String(e));
@@ -476,22 +479,20 @@
 		store.userProjects.filter((p) => !p.worktree && !p.chats).map((p) => ({ id: p.id, path: p.path, name: p.name }))
 	);
 
-	/** Show a daemon session: an agent's on the workbench, a plain hosted one
-	 *  in a tab. */
+	/** Show a daemon session directly in a regular canvas tab. */
 	function openDaemonSession(session: string, agentId?: string) {
 		const agent =
 			agentDirectory.agentOfSession(session) ?? agentDirectory.agents.find((a) => a.id === agentId);
 		const listed = agentDirectory.sessions.find((s) => s.session === session);
-		if (agent) {
-			deskSession = store.openAgentSession(agent, session, listed?.title);
-			deskAgent = agent.id;
-			showSettings = false;
-			showDesk = true;
-			return;
-		}
 		const cwd = listed?.cwd ?? '';
-		store.openAgentSession({ id: '', name: base(cwd), cwd }, session, listed?.title);
-		showDesk = false;
+		if (agent) {
+			store.openAgentSession(agent, session, listed?.title);
+		} else {
+			store.openAgentSession({ id: '', name: base(cwd), cwd }, session, listed?.title);
+		}
+		showSettings = false;
+		showEgg = false;
+		showHome = false;
 		projectPageId = null;
 	}
 	/** Show a conversation another one's message came from: its tab when it
@@ -513,8 +514,8 @@
 	 *  card): back to the welcome page's sign-in. */
 	function afterAccountLogout() {
 		showSettings = false;
-		showDesk = false;
 		showEgg = false;
+		modalPanel = null;
 		egg.reset();
 		modelSetup.open = false;
 		account.signedOut();
@@ -635,7 +636,7 @@
 	let sbResizing = $state(false);
 	/** What the navigator takes up: the rail, or its expanded width. Settings
 	 *  and the workbench page lay out their own nav at the expanded width. */
-	const navShown = $derived(showSettings || showDesk || showEgg || !sidebarCollapsed ? sidebarWidth : SIDEBAR_RAIL_WIDTH);
+	const navShown = $derived(showSettings || showEgg || !sidebarCollapsed ? sidebarWidth : SIDEBAR_RAIL_WIDTH);
 
 	function toggleSidebar() {
 		sidebarCollapsed = !sidebarCollapsed;
@@ -717,7 +718,14 @@
 		...GROUP_ORDER.flatMap((group) =>
 			panelKeys
 				.filter((k) => PANEL_GROUP[k] === group)
-				.map((k) => ({ key: k, label: t(`dock.tabs.${k}`), icon: PANEL_ICONS[k], group: t(`shell.panelGroup.${group}`) }))
+				.map((k) => ({
+					key: k,
+					label: t(`dock.tabs.${k}`),
+					icon: PANEL_ICONS[k],
+					group: t(`shell.panelGroup.${group}`),
+					pinned: pinnedTools.includes(k),
+					active: openPanelSet.has(k)
+				}))
 		)
 	]);
 
@@ -897,8 +905,14 @@
 				applyTiles(activateTab(tiles, existing.id));
 				return;
 			}
+			if (modalPanel?.panel === 'browser') return;
 		}
-		applyTiles(openElsewhere({ id: newTabId(), panel: key }, { leafId }));
+		const target = getPanelPlace(key);
+		if (target === 'modal') {
+			modalPanel = { id: newTabId(), panel: key };
+			return;
+		}
+		applyTiles(openElsewhere({ id: newTabId(), panel: key }, { leafId, place: target }));
 	}
 
 	/** A subagent or tool window, where settings say (canvas.openElsewhere).
@@ -906,22 +920,135 @@
 	 *  width; below that the window stacks on it. */
 	function openElsewhere(
 		tab: TileTab,
-		{ leafId = null, place = prefs.openElsewhere, sessionId = store.activeId }: { leafId?: string | null; place?: 'side' | 'tab'; sessionId?: string | null } = {}
+		{ leafId = null, place = prefs.openElsewhere, sessionId = store.activeId }: { leafId?: string | null; place?: 'side' | 'bottom' | 'modal' | 'tab'; sessionId?: string | null } = {}
 	): TileLayout {
+		if (place === 'modal') {
+			modalPanel = tab;
+			return tiles;
+		}
 		const chatLeaf = sessionId ? (leafOfTab(tiles.root, chatPanel(sessionId))?.id ?? null) : null;
 		const at = chatLeaf ?? leafId ?? focusedLeaf;
 		const el = at ? document.querySelector<HTMLElement>(`[data-leaf="${at}"]`) : null;
-		const split = !el || el.clientWidth * (1 - TOOL_SIDE_RATIO) >= TOOL_SPLIT_MIN_CHAT;
+		const split =
+			place === 'bottom'
+				? !el || el.clientHeight * (1 - 0.36) >= 240
+				: !el || el.clientWidth * (1 - TOOL_SIDE_RATIO) >= TOOL_SPLIT_MIN_CHAT;
 		return placeElsewhere(tiles, tab, { place, chatLeaf, leafId, focused: focusedLeaf, split });
+	}
+	function popoutPanel(tab: TileTab) {
+		setPanelPlace(tab.panel, 'modal');
+		applyTiles(closeTab(tiles, tab.id));
+		modalPanel = tab;
+	}
+	function dockModalPanel(target: 'side' | 'bottom') {
+		if (!modalPanel) return;
+		const tab = modalPanel;
+		setPanelPlace(tab.panel, target);
+		modalPanel = null;
+		applyTiles(openElsewhere(tab, { place: target }));
+	}
+	function moveToolDock(tab: TileTab, target: 'side' | 'bottom') {
+		setPanelPlace(tab.panel, target);
+		const without = closeTab(tiles, tab.id);
+		const chatLeaf = store.activeId ? (leafOfTab(without.root, chatPanel(store.activeId))?.id ?? null) : null;
+		applyTiles(placeElsewhere(without, tab, { place: target, chatLeaf, focused: focusedLeaf, split: true }));
+	}
+	function isBottomTab(tabId: string): boolean {
+		const walk = (node: TileLayout['root']): boolean => {
+			if (!node || node.kind === 'leaf') return false;
+			if (node.dir === 'col' && leavesOf(node.b).some((l) => l.tabs.some((tab) => tab.id === tabId))) return true;
+			return walk(node.a) || walk(node.b);
+		};
+		return walk(tiles.root);
+	}
+
+	const PINNED_TOOLS_KEY = 'aogiri-pinned-tools';
+	const DEFAULT_PINNED_TOOLS: readonly string[] = ['files', 'term', 'git'];
+	function loadPinnedTools(): string[] {
+		try {
+			const raw = localStorage.getItem(PINNED_TOOLS_KEY);
+			if (!raw) return [...DEFAULT_PINNED_TOOLS];
+			const parsed = JSON.parse(raw);
+			if (!Array.isArray(parsed)) return [...DEFAULT_PINNED_TOOLS];
+			return parsed.filter((k): k is string => typeof k === 'string' && (ALL_PANELS as readonly string[]).includes(k));
+		} catch {
+			return [...DEFAULT_PINNED_TOOLS];
+		}
+	}
+	let pinnedTools = $state<string[]>(loadPinnedTools());
+	function togglePinTool(key: string) {
+		const next = pinnedTools.includes(key)
+			? pinnedTools.filter((k) => k !== key)
+			: ALL_PANELS.filter((k) => k === key || pinnedTools.includes(k));
+		pinnedTools = next;
+		try {
+			localStorage.setItem(PINNED_TOOLS_KEY, JSON.stringify(next));
+		} catch {
+			/* ignore quota/private-mode errors */
+		}
+	}
+
+	const openPanelSet = $derived(
+		new Set([
+			...leavesOf(tiles.root).flatMap((l) => l.tabs.map((tab) => tab.panel)),
+			...(modalPanel ? [modalPanel.panel] : [])
+		])
+	);
+	const livePanelSet = $derived.by(() => {
+		const set = new Set<string>();
+		if (chat) {
+			if ((chat.plan?.length ?? 0) > 0) set.add('plan');
+			if (chat.taskBoard !== null || chat.agentMessages.length > 0) set.add('team');
+			if (Object.keys(chat.subagents ?? {}).length > 0) set.add('agents');
+		}
+		return set;
+	});
+	const quickTools = $derived(
+		panelKeys
+			.filter((key) => pinnedTools.includes(key) || openPanelSet.has(key) || livePanelSet.has(key))
+			.map((key) => ({
+				key,
+				label: t(`dock.tabs.${key}`),
+				icon: PANEL_ICONS[key],
+				active: openPanelSet.has(key),
+				live: livePanelSet.has(key)
+			}))
+	);
+	function toggleQuickTool(key: string) {
+		if (modalPanel?.panel === key) {
+			modalPanel = null;
+			return;
+		}
+		const existing = findPanelTab(key);
+		if (!existing) {
+			const target = getPanelPlace(key);
+			if (target === 'modal') {
+				modalPanel = { id: newTabId(), panel: key };
+				return;
+			}
+			applyTiles(openElsewhere({ id: newTabId(), panel: key }, { place: target }));
+			return;
+		}
+		const leaf = leafOfTab(tiles.root, existing.id);
+		if (leaf && leaf.active === existing.id && !leaf.tabs.some((tab) => chatSessionOf(tab.panel))) {
+			applyTiles(closeTab(tiles, existing.id));
+		} else {
+			applyTiles(activateTab(tiles, existing.id));
+		}
 	}
 
 	/** Palette / signals: re-activate an existing tab of this panel kind (a
 	 *  second instance shouldn't spawn by accident — the + menu does that),
 	 *  otherwise open one in the focused leaf. */
 	function openPanelTile(kind: string) {
+		if (modalPanel?.panel === kind) return;
 		const existing = findPanelTab(kind);
 		if (existing) applyTiles(activateTab(tiles, existing.id));
-		else applyTiles(openElsewhere({ id: newTabId(), panel: kind }));
+		else {
+			const target = getPanelPlace(kind);
+			if (target === 'modal') modalPanel = { id: newTabId(), panel: kind };
+			else applyTiles(openElsewhere({ id: newTabId(), panel: kind }, { place: target }));
+		}
 	}
 
 	/** The approval mode a plan runs in once approved: the one before plan mode. */
@@ -1241,16 +1368,16 @@
 		const id = store.activeId;
 		const shown = store.shownSessions.some((s) => s.id === id);
 		if (shown) lastShown = id;
-		else if (id && !showDesk)
+		else if (id)
 			untrack(() => {
 				const back = store.shownSessions.find((s) => s.id === lastShown) ?? store.shownSessions[0];
 				store.activeId = back?.id ?? '';
 			});
 	});
-	// The sessions on screen: the active one, every chat tile (a tile behind
-	// another tab stays mounted) and the one the agent page shows.
+	// The sessions on screen: the active one and every chat tile (a tile behind
+	// another tab stays mounted).
 	function shownSessionIds(): string[] {
-		return [store.activeId, ...(tilesReady ? chatSessionsIn(tiles) : []), ...(showDesk && deskSession ? [deskSession] : [])];
+		return [store.activeId, ...(tilesReady ? chatSessionsIn(tiles) : [])];
 	}
 	// A session listed from the daemon, or let go of while hidden, opens
 	// when it is shown. One leaving the screen counts as shown until then.
@@ -1437,7 +1564,6 @@
 			first.requirement = requirement;
 			first.requirementStart = { plan: first.chat.approvalMode === 'plan', ...(description ? { text: description } : {}) };
 		}
-		if (requirement) showDesk = false;
 	}
 	/** 任务清理完成（worktree 已删除）后，把对应项目从侧边栏移除。 */
 	function closeTaskProject(path: string) {
@@ -1532,7 +1658,6 @@
 		if (matches(e, 'captureRequirement'))
 			return act(() => {
 				openRequirements();
-				captureSignal += 1;
 			});
 		if (matches(e, 'find') && chat) return act(() => pane?.toggleFind());
 		if (matches(e, 'newSession')) return act(() => askProject());
@@ -1721,7 +1846,7 @@
 			// project's page or the home page over it: none in front to take them.
 			const undrop = await getCurrentWebview().onDragDropEvent((e) => {
 				const p = e.payload;
-				const pane = showSettings || showDesk || showEgg || showSetup || homeShown || pageProject ? undefined : panes.get(store.activeId);
+				const pane = showSettings || showEgg || showSetup || homeShown || pageProject ? undefined : panes.get(store.activeId);
 				if (p.type === 'enter') dragFiles = pane ? p.paths.length : 0;
 				else if (p.type === 'leave') dragFiles = 0;
 				else if (p.type === 'drop') {
@@ -1885,20 +2010,23 @@
 		sidebarOpen={!sidebarCollapsed}
 		onToggleSidebar={toggleSidebar}
 		showToggle={!showSetup}
-		heading={!showSettings && !showDesk && !showEgg && !showSetup && !homeShown && !pageProject && !!active}
-		title={showSettings ? t('settings.title') : showDesk ? t('shell.desk.title') : showEgg ? t('egg.title') : showSetup ? 'Aogiri' : pageProject ? pageProject.name : showHome || !active ? t('shell.home.title') : shownTitle(active.chat.title)}
-		subtitle={showEgg ? t(`egg.nav.${eggSection}`) : showSettings || showDesk || showSetup || showHome || pageProject || !activeProject || activeProject.home ? '' : activeProject.name}
-		addOptions={showSettings || showDesk || showEgg || showSetup ? [] : addOptions}
+		heading={!showEgg && !showSetup && !homeShown && !pageProject && !!active}
+		title={showEgg ? t('egg.title') : showSetup ? 'Aogiri' : pageProject ? pageProject.name : showHome || !active ? t('shell.home.title') : shownTitle(active.chat.title)}
+		subtitle={showEgg ? t(`egg.nav.${eggSection}`) : showSetup || showHome || pageProject || !activeProject || activeProject.home ? '' : activeProject.name}
+		quickTools={showEgg || showSetup ? [] : quickTools}
+		onToggleTool={toggleQuickTool}
+		onTogglePin={togglePinTool}
+		addOptions={showEgg || showSetup ? [] : addOptions}
 		onAdd={(key) => mosaicAdd(focusedLeaf, key)}
 	>
 		{#snippet actions()}
-			{@const editorProject = showSettings || showDesk || showEgg || showSetup || homeShown ? undefined : (pageProject ?? activeProject)}
+			{@const editorProject = showEgg || showSetup || homeShown ? undefined : (pageProject ?? activeProject)}
 			{#if editorProject && !editorProject.chats && !editorProject.home && !editorProject.agents && !editorProject.stale}<ProjectMenu path={editorProject.path} name={editorProject.name} onOpenGit={() => openPanelTile('git')} />{/if}
-			{#if !showSettings && !showDesk && !showEgg && !showSetup && active && active.surface === 'tui'}
+			{#if !showEgg && !showSetup && active && active.surface === 'tui'}
 				<button class="tile-action" title={t('dock.tui.backToGui')} aria-label={t('dock.tui.backToGui')} onclick={() => active && tuiPanels[active.id]?.backToGui()}>
 					<ChatCircleTextIcon size={16} />
 				</button>
-			{:else if !showSettings && !showDesk && !showEgg && !showSetup && active && tuiCapable(active)}
+			{:else if !showEgg && !showSetup && active && tuiCapable(active)}
 				<button
 					class="tile-action"
 					disabled={!tuiReady(active.id)}
@@ -1913,10 +2041,9 @@
 	</TitleBar>
 	<div class="body">
 		<!-- The content panel: session list + canvas, inset in the window chrome
-		     flush with the window edge. Settings covers it as a page; the
-		     session list and canvas stay mounted (hidden) underneath so chats,
-		     terminals and TUI tiles keep their state. -->
-		<div class="panel" class:covered={showSettings || showDesk || showEgg}>
+		     flush with the window edge. Settings opens as a centered modal above
+		     it so the workspace stays visible behind the dimmed scrim. -->
+		<div class="panel" class:covered={showEgg}>
 			<!-- LEFT: the navigator — workspace / projects / sessions. Clicking a session
 			     opens or focuses its chat tile on the canvas. -->
 			<Sidebar
@@ -1948,11 +2075,9 @@
 				onHistory={(p) => store.openHistory(p)}
 				agents={agentDirectory.agents}
 				agentsStatus={agentDirectory.status}
-				onOpenAgent={(a) => openDesk(a.id)}
+				onOpenAgent={(a) => openAgentLatest(a.id)}
 				onAgentSession={(a) => store.openAgentSession(a, agentDirectory.latestSession(a.id)?.session)}
 				agentPending={(id) => agentDirectory.pendingFor(id)}
-				pendingCount={agentDirectory.pending}
-				onDesk={() => openDesk(null)}
 				onEgg={egg.live ? () => openEgg() : undefined}
 				eggOpen={showEgg}
 				eggMeta={egg.canDraw ? t('egg.nav.sidebarCan') : ''}
@@ -1986,7 +2111,7 @@
 						onOpenSession={(id) => crossfade(() => ((store.activeId = id), (showHome = false)))}
 						onOpenProject={openProjectPage}
 						onAddProject={addProject}
-						onOpenAgent={(a) => openDesk(a.id)}
+						onOpenAgent={(a) => openAgentLatest(a.id)}
 					/>
 				{/if}
 				{#if pageProject}
@@ -2000,7 +2125,7 @@
 							onSetup={pageProject.worktree || pageProject.home || pageProject.chats ? undefined : (script) => (pageProject.setup = script || undefined)}
 							onStartRequirement={startRequirement}
 							onOpenSession={(s) => openDaemonSession(s)}
-							onOpenAgent={(id) => openDesk(id)}
+							onOpenAgent={(id) => openAgentLatest(id)}
 						/>
 					{/key}
 				{/if}
@@ -2043,6 +2168,24 @@
 										>
 											<TerminalWindowIcon size={13} />
 										</button>
+									{:else if !sid && !tuiBackendOf(tab.panel)}
+										{@const inBottom = isBottomTab(tab.id)}
+										<button
+											class="tile-action"
+											title={inBottom ? '切到右侧' : '切到下方'}
+											aria-label={inBottom ? '切到右侧' : '切到下方'}
+											onclick={() => moveToolDock(tab, inBottom ? 'side' : 'bottom')}
+										>
+											{#if inBottom}<ColumnsIcon size={13} />{:else}<RowsIcon size={13} />{/if}
+										</button>
+										<button
+											class="tile-action"
+											title="弹窗显示"
+											aria-label="弹窗显示"
+											onclick={() => popoutPanel(tab)}
+										>
+											<AppWindowIcon size={13} />
+										</button>
 									{/if}
 								{/snippet}
 								{#snippet panel(tab)}
@@ -2081,7 +2224,7 @@
 													onRegister={registerPane}
 													onUnregister={unregisterPane}
 													onOpenSettings={openSettings}
-													onOpenAgent={openDesk}
+													onOpenAgent={(id) => openAgentLatest(id ?? '')}
 													onOpenRequirement={openRequirements}
 													onOpenTrace={() => openPanelTile('agents')}
 													onOpenTeam={() => openPanelTile('team')}
@@ -2172,47 +2315,62 @@
 					onClose={closeSettings}
 				/>
 			{/if}
-			{#if showDesk}
-				<DeskPage
-					bind:agentId={deskAgent}
-					bind:sessionId={deskSession}
-					bind:page={deskPage}
-					bind:requirementId={deskRequirement}
-					projects={workspaceProjects}
-					currentProject={activeProject?.id}
-					{captureSignal}
-					{currentStep}
-					onStartRequirement={startRequirement}
-					openSid={deskSession ? (sessionMap.get(deskSession)?.chat.sessionId ?? null) : null}
-					navWidth={sidebarWidth}
-					onClose={() => (showDesk = false)}
-					onOpenSession={openDaemonSession}
-					onNewSession={(agent) => {
-						deskSession = store.openAgentSession(agent);
-						deskAgent = agent.id;
-					}}
+			{#if modalPanel}
+				{@const mp = modalPanel}
+				<FloatingPanelModal
+					title={tileLabel(mp)}
+					icon={PANEL_ICONS[mp.panel as keyof typeof PANEL_ICONS]}
+					onDock={dockModalPanel}
+					onClose={() => (modalPanel = null)}
 				>
-					{#snippet chatView(id)}
-						{@const sess = sessionMap.get(id)}
-						{#if sess}
-							<ChatPane
-								session={sess}
-								{store}
-								{providers}
-								{providersList}
-								isActive={id === activeId}
-								onRegister={registerPane}
-								onUnregister={unregisterPane}
-								onOpenSettings={openSettings}
-								onOpenAgent={openDesk}
-								onOpenRequirement={openRequirements}
-								onOpenSession={openSessionById}
-							/>
+					{#if mp.panel === 'plan'}<PlanPanel plan={chat?.plan ?? []} />
+					{:else if proposalOf(mp.panel)}
+						{@const p = proposalOf(mp.panel)!}
+						{@const plan = planOf(p.sessionId, p.planId)}
+						{@const lastPlan = sessionMap.get(p.sessionId)?.chat.messages.findLast((m) => m.kind === 'plan')}
+						<ProposalPane
+							{plan}
+							actionable={!!plan && plan === lastPlan}
+							defaultMode={planModeOf(p.sessionId)}
+							onAction={(id, action) => {
+								panes.get(p.sessionId)?.planAction(id, action);
+								if (action.decision === 'revise') panes.get(p.sessionId)?.focusComposer();
+							}}
+						/>
+					{:else if agentChangesOf(mp.panel)}
+						{@const c = agentChangesOf(mp.panel)!}
+						{@const member = sessionMap.get(c.sessionId)?.chat.team[c.agent]}
+						{#if member?.workdir && !member.merge?.ok}
+							<AgentChangesPane cwd={member.workdir} files={member.files} title={t('chat.team.changesTab', { name: shortPath(c.agent) })} />
 						{:else}
-							<div class="gone">{t('shell.chatGone')}</div>
+							<p class="panel-gone">{t('chat.team.changesGone')}</p>
 						{/if}
-					{/snippet}
-				</DeskPage>
+					{:else if subagentOf(mp.panel)}
+						{@const sub = subagentOf(mp.panel)!}
+						{#key mp.panel}
+							<SubagentPane chat={sessionMap.get(sub.sessionId)?.chat} agentId={sub.agentId} onOp={(op) => dispatch(sub.sessionId, op)} />
+						{/key}
+					{:else if previewOf(mp.panel)}
+						<Lazy load={FilePreview} path={previewOf(mp.panel)!} root={activeProject?.path ?? ''} />
+					{:else if mp.panel === 'goal'}<GoalPanel goal={chat?.goal ?? null} />
+					{:else if mp.panel === 'agents'}{#if chat && activeId}{#key activeId}<AgentRunsPanel {chat} onOp={(op) => activeId && dispatch(activeId, op)} />{/key}{/if}
+					{:else if mp.panel === 'team'}{#if chat && activeId}{#key activeId}<TeamPanel
+								{chat}
+								onOp={(op) => activeId && dispatch(activeId, op)}
+								onOpenAgent={caps(chat).agentTrace
+									? (id) => {
+											chat.agentFocus = id;
+											openPanelTile('agents');
+										}
+									: undefined}
+							/>{/key}{/if}
+					{:else if mp.panel === 'files'}<FilesPanel rootDir={activeProject?.path ?? ''} />
+					{:else if mp.panel === 'git'}<GitPanel cwd={activeProject?.path ?? ''} worktree={activeProject?.worktree ?? null} llm={llmTarget} onOpenTask={(path, meta) => openTaskProject(path, meta)} onTaskRemoved={closeTaskProject} />
+					{:else if mp.panel === 'term'}<Lazy load={TerminalPanel} cwd={terminalRequests.cwdOf(mp.id) ?? activeProject?.path ?? ''} tabId={mp.id} />
+					{:else if mp.panel === 'browser'}<BrowserPanel />
+					{:else if mp.panel === 'audit'}<Lazy load={EditorPane} onAiSend={sendAiEdit} />
+					{/if}
+				</FloatingPanelModal>
 			{/if}
 			{#if showEgg}
 				<CyberEggPage bind:section={eggSection} navWidth={sidebarWidth} onClose={() => (showEgg = false)} onChat={startEggChat} onTopUp={() => openSettings('purchase')} />

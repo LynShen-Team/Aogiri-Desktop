@@ -28,7 +28,9 @@
 		padding: 0;
 		position: relative;
 		flex-shrink: 0;
-		transition: background var(--t-fast) var(--ease-out);
+		transition:
+			background 180ms cubic-bezier(0.22, 1, 0.36, 1),
+			box-shadow 180ms cubic-bezier(0.22, 1, 0.36, 1);
 	}
 	.sw.on {
 		background: var(--accent);
@@ -42,10 +44,23 @@
 		height: 16px;
 		border-radius: 50%;
 		background: var(--on-accent);
-		transition: transform var(--t-med) var(--ease-spring);
+		box-shadow: 0 1px 2px rgba(0, 0, 0, 0.22);
+		transition:
+			transform 220ms cubic-bezier(0.22, 1, 0.36, 1),
+			width 140ms cubic-bezier(0.22, 1, 0.36, 1);
 	}
 	.sw.on .knob {
 		transform: translateX(16px);
+	}
+	.sw:active:not(:disabled) .knob {
+		width: 19px;
+	}
+	.sw.on:active:not(:disabled) .knob {
+		transform: translateX(13px);
+	}
+	.sw:focus-visible {
+		outline: 2px solid var(--brand);
+		outline-offset: 2px;
 	}
 	.sw:disabled {
 		opacity: 0.45;

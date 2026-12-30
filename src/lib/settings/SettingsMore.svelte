@@ -40,21 +40,22 @@
 
 <style>
 	.more {
-		margin-top: 28px;
+		margin-top: 16px;
 	}
 	.head {
 		display: inline-flex;
 		align-items: center;
 		gap: 6px;
 		height: 28px;
-		padding: 0 8px 0 4px;
-		margin-left: -4px;
+		padding: 0 10px 0 6px;
+		margin-left: 4px;
 		border: none;
-		border-radius: var(--r-sm);
+		border-radius: 7px;
 		background: none;
 		color: var(--dim);
 		font: inherit;
-		font-size: var(--fs-sm);
+		font-size: 12.5px;
+		font-weight: 500;
 		cursor: pointer;
 		transition:
 			background var(--t-fast) var(--ease-out),
@@ -66,12 +67,11 @@
 	}
 	.chev {
 		display: inline-flex;
-		transition: transform var(--t-med) var(--ease-spring);
+		transition: transform 200ms cubic-bezier(0.22, 1, 0.36, 1);
 	}
 	.chev.open {
 		transform: rotate(90deg);
 	}
-	/* The folded sections sit a little closer than the page's own. */
 	.body > :global(.sec:first-child) {
 		margin-top: 8px;
 	}

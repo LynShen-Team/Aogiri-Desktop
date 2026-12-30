@@ -39,7 +39,7 @@
 
 <style>
 	.sec {
-		margin-top: 36px;
+		margin-top: 24px;
 		scroll-margin: 24px;
 	}
 	.head {
@@ -47,15 +47,16 @@
 		align-items: center;
 		justify-content: space-between;
 		gap: 12px;
-		min-height: 32px;
-		margin-bottom: 4px;
+		min-height: 20px;
+		margin-bottom: 10px;
+		padding: 0 2px;
 	}
 	.txt {
 		min-width: 0;
 	}
 	h3 {
 		margin: 0;
-		font-size: var(--fs-sm);
+		font-size: 13px;
 		font-weight: 600;
 		line-height: 18px;
 		color: var(--text);
@@ -66,9 +67,9 @@
 		overflow: hidden;
 		white-space: nowrap;
 		text-overflow: ellipsis;
-		font-size: var(--fs-xs);
+		font-size: 12px;
 		line-height: 16px;
-		color: var(--dim);
+		color: var(--dim2);
 	}
 	.act {
 		display: flex;
@@ -76,12 +77,17 @@
 		gap: 8px;
 		flex-shrink: 0;
 	}
-	/* Rows, and any direct wide block, are divided by hairlines (doubled class:
-	   wins over a child's own `border: none`). */
+	/* Calm airy grouped card matching Antigravity's rhythm in Aogiri tokens. */
+	.body {
+		min-width: 0;
+		background: var(--surface);
+		border: 1px solid var(--hairline);
+		border-radius: 12px;
+		padding: 0 18px;
+	}
 	.body.body > :global(* + *) {
 		border-top: 1px solid var(--hairline);
 	}
-	/* Search hit: SettingsPage adds .flash for a moment after scrolling here. */
 	.sec:global(.flash) .body {
 		animation: flash 1.6s var(--ease-out);
 	}
@@ -91,10 +97,9 @@
 			background: var(--accent-soft);
 		}
 		100% {
-			background: transparent;
+			background: var(--surface);
 		}
 	}
-	/* The header's action (a select-all box, a button) keeps its size beside a long description. */
 	.head > :global(:not(.txt)) {
 		flex-shrink: 0;
 	}

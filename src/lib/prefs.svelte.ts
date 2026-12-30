@@ -61,9 +61,9 @@ type PrefsShape = {
 	/** This machine's switch for agent team v2 (Beta); the engine gets it
 	 *  together with LynShen's remote switch (agents/teamSwitch.svelte.ts). */
 	teamV2: boolean;
-	/** Where subagents and tool windows (agents, changes, files…) open: in a
-	 *  column beside the chat, or as a tab next to it. */
-	openElsewhere: 'side' | 'tab';
+	/** Where subagents and tool windows (agents, changes, files…) open: beside
+	 *  the chat, below it, in a floating modal, or as a tab next to it. */
+	openElsewhere: 'side' | 'bottom' | 'modal' | 'tab';
 	/** Sending a message scrolls the conversation to its end. */
 	scrollOnSend: boolean;
 	/** A finished turn folds its work (thinking, tool calls, the text
@@ -280,7 +280,10 @@ class PrefsStore {
 		this.backgroundStamp = Number.isFinite(p.backgroundStamp) ? p.backgroundStamp : 0;
 		this.glass = glassLevel(p.glass);
 		this.teamV2 = p.teamV2 !== false;
-		this.openElsewhere = p.openElsewhere === 'tab' ? 'tab' : 'side';
+		this.openElsewhere =
+			p.openElsewhere === 'tab' || p.openElsewhere === 'bottom' || p.openElsewhere === 'modal'
+				? p.openElsewhere
+				: 'side';
 		this.scrollOnSend = p.scrollOnSend !== false;
 		this.foldTurns = p.foldTurns !== false;
 		this.devServerAutoOpen = p.devServerAutoOpen === true;
@@ -509,7 +512,7 @@ class PrefsStore {
 		this.#save();
 	}
 
-	setOpenElsewhere(v: 'side' | 'tab') {
+	setOpenElsewhere(v: 'side' | 'bottom' | 'modal' | 'tab') {
 		this.openElsewhere = v;
 		this.#save();
 	}

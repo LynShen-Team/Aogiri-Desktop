@@ -1,199 +1,183 @@
 <script lang="ts">
-	// Settings → 通用 → 配色: custom colour schemes (colorScheme.ts). One row
-	// per theme picks its colours (默认 or a scheme of that lightness); the
-	// editor below changes a scheme's four colours, shown live over the whole
-	// window while it is open, with the contrast it keeps on the canvas and
-	// the frame tone. A scheme that misses design.md's contrast rule says
-	// what fails and is not applied. Schemes and the choice sync with the
-	// LynShen account; the background image and glass are their own rows.
-	import PlusIcon from 'phosphor-svelte/lib/PlusIcon';
-	import TrashIcon from 'phosphor-svelte/lib/TrashIcon';
-	import { untrack } from 'svelte';
-	import Button from '$lib/ui/Button.svelte';
-	import IconButton from '$lib/ui/IconButton.svelte';
-	import Select from '$lib/ui/Select.svelte';
-	import TextField from '$lib/ui/TextField.svelte';
+	// Curated 1-click colour scheme gallery for the active theme mode:
+	// built-in 默认 + 7 WCAG-verified presets (8 options in a clean 4×2 grid).
+	// No DIY colour picker or contrast-error walls.
+	import XIcon from 'phosphor-svelte/lib/XIcon';
 	import SettingsRow from './SettingsRow.svelte';
 	import { t } from '$lib/i18n';
-	import { confirm } from '$lib/ui/confirm.svelte';
-	import { CONTRAST, lightnessOf, normalizeHex, schemeContrast, SCHEMES_MAX, type ColorScheme, type SchemeSeeds } from '$lib/colorScheme';
-	import { createScheme, deleteScheme, previewScheme, setSchemeSlot, themeState, updateScheme } from '$lib/theme.svelte';
+	import { BUILTIN_SEEDS, lightnessOf, type ColorScheme } from '$lib/colorScheme';
+	import { createScheme, deleteScheme, setSchemeSlot, themeState, updateScheme } from '$lib/theme.svelte';
+	import { CURATED_SCHEMES, type SchemePreset } from './schemePresets';
 
-	const MODES = ['light', 'dark'] as const;
-	const SEEDS = ['bg', 'text', 'accent', 'link'] as const;
+	const activeMode = $derived<'dark' | 'light'>(themeState.value);
+	const presets = $derived(CURATED_SCHEMES[activeMode]);
+	const presetNames = $derived(new Set(presets.map((p) => p.name)));
+	const legacyUserSchemes = $derived(
+		themeState.schemes.filter((s) => lightnessOf(s.bg) === activeMode && !presetNames.has(s.name))
+	);
+	const activeSchemeId = $derived(themeState[activeMode]);
 
-	/** The scheme open in the editor. */
-	let editing = $state<string | null>(null);
-	/** Its colours as typed (a field may hold an unfinished value). */
-	let draft = $state<SchemeSeeds & { name: string }>({ name: '', bg: '', text: '', accent: '', link: '' });
-	const scheme = $derived(themeState.schemes.find((s) => s.id === editing) ?? null);
+	function findPresetScheme(preset: SchemePreset): ColorScheme | undefined {
+		return themeState.schemes.find(
+			(s) => s.name === preset.name && lightnessOf(s.bg) === activeMode
+		);
+	}
 
-	function open(s: ColorScheme) {
-		editing = s.id;
-		draft = { name: s.name, bg: s.bg, text: s.text, accent: s.accent, link: s.link };
+	function applyPreset(preset: SchemePreset) {
+		const existing = findPresetScheme(preset);
+		if (existing) {
+			updateScheme(existing.id, { name: preset.name, ...preset.seeds });
+			setSchemeSlot(activeMode, existing.id);
+			return;
+		}
+		const created = createScheme(preset.name, activeMode);
+		if (created) {
+			updateScheme(created.id, { name: preset.name, ...preset.seeds });
+			setSchemeSlot(activeMode, created.id);
+		}
 	}
-	function close() {
-		editing = null;
-		previewScheme(null);
-	}
-	// Leaving Settings ends the preview.
-	$effect(() => () => untrack(() => previewScheme(null)));
-
-	/** The draft's colours when all four are colours. */
-	const seeds = $derived.by((): SchemeSeeds | null => {
-		const c = SEEDS.map((k) => normalizeHex(draft[k]));
-		return c.every(Boolean) ? { bg: c[0]!, text: c[1]!, accent: c[2]!, link: c[3]! } : null;
-	});
-	const check = $derived(seeds ? schemeContrast(seeds) : null);
-	// The window shows the draft while the editor is open.
-	$effect(() => {
-		const s = seeds;
-		const on = editing;
-		untrack(() => previewScheme(on && s ? s : null));
-	});
-
-	function save() {
-		if (!scheme || !seeds) return;
-		updateScheme(scheme.id, { name: draft.name.trim() || scheme.name, ...seeds });
-		close();
-	}
-	function add(mode: 'light' | 'dark') {
-		const created = createScheme(t('settings.scheme.newName', { n: themeState.schemes.length + 1 }), mode);
-		if (created) open(created);
-	}
-	async function remove(s: ColorScheme) {
-		const ok = await confirm({ title: t('settings.scheme.deleteTitle', { name: s.name }), message: t('settings.scheme.deleteMessage'), confirmLabel: t('settings.scheme.delete'), danger: true });
-		if (!ok) return;
-		if (editing === s.id) close();
-		deleteScheme(s.id);
-	}
-	const ratio = (n: number) => `${n.toFixed(1)}:1`;
 </script>
 
-{#each MODES as mode (mode)}
-	{@const fits = themeState.schemes.filter((s) => lightnessOf(s.bg) === mode)}
-	<SettingsRow id="scheme-{mode}" title={t(`settings.scheme.${mode}`)} description={t('settings.scheme.slotHint')}>
-		<div class="slot">
-			<Select
-				value={themeState[mode]}
-				options={[{ value: '', label: t('settings.scheme.builtin') }, ...fits.map((s) => ({ value: s.id, label: s.name }))]}
-				onChange={(v) => setSchemeSlot(mode, v)}
-			/>
-			<Button size="sm" variant="ghost" disabled={themeState.schemes.length >= SCHEMES_MAX} onclick={() => add(mode)}><PlusIcon size={14} /> {t('settings.scheme.add')}</Button>
-		</div>
-	</SettingsRow>
-{/each}
+<SettingsRow
+	id="scheme-{activeMode}"
+	title="配色方案"
+	description="点击即刻切换当前主题配色"
+	stacked
+>
+	<div class="preset-grid" role="radiogroup" aria-label="配色方案">
+		<button
+			type="button"
+			class="tile"
+			class:on={!activeSchemeId}
+			role="radio"
+			aria-checked={!activeSchemeId}
+			onclick={() => setSchemeSlot(activeMode, '')}
+		>
+			<span class="swatch" style:background={BUILTIN_SEEDS[activeMode].bg} aria-hidden="true">
+				<i class="bar" style:background={BUILTIN_SEEDS[activeMode].text}></i>
+				<i class="dot" style:background={BUILTIN_SEEDS[activeMode].accent}></i>
+				<i class="dot" style:background={BUILTIN_SEEDS[activeMode].link}></i>
+			</span>
+			<span class="name">{t('settings.scheme.builtin')}</span>
+		</button>
 
-{#if themeState.schemes.length}
-	<SettingsRow id="schemes" title={t('settings.scheme.list')} stacked>
-		<ul class="schemes">
-			{#each themeState.schemes as s (s.id)}
-				<li class="scheme" class:on={editing === s.id}>
-					<button class="pick" onclick={() => (editing === s.id ? close() : open(s))} aria-expanded={editing === s.id}>
-						<span class="swatch" style:background={s.bg} style:color={s.text} aria-hidden="true">
-							<i style:background={s.accent}></i><i style:background={s.link}></i>
+		{#each presets as preset (preset.name)}
+			{@const existing = findPresetScheme(preset)}
+			{@const on = !!existing && activeSchemeId === existing.id}
+			<button
+				type="button"
+				class="tile"
+				class:on
+				role="radio"
+				aria-checked={on}
+				onclick={() => applyPreset(preset)}
+			>
+				<span class="swatch" style:background={preset.seeds.bg} aria-hidden="true">
+					<i class="bar" style:background={preset.seeds.text}></i>
+					<i class="dot" style:background={preset.seeds.accent}></i>
+					<i class="dot" style:background={preset.seeds.link}></i>
+				</span>
+				<span class="name">{preset.name}</span>
+			</button>
+		{/each}
+	</div>
+
+	{#if legacyUserSchemes.length}
+		<div class="legacy-list">
+			{#each legacyUserSchemes as s (s.id)}
+				{@const on = activeSchemeId === s.id}
+				<div class="legacy-pill" class:on>
+					<button
+						type="button"
+						class="legacy-main"
+						onclick={() => setSchemeSlot(activeMode, s.id)}
+					>
+						<span class="dots" style:background={s.bg} aria-hidden="true">
+							<i style:background={s.accent}></i>
+							<i style:background={s.link}></i>
 						</span>
-						<span class="name">{s.name}</span>
-						<span class="kind">{t(`settings.scheme.kind.${lightnessOf(s.bg)}`)}</span>
+						<span>{s.name}</span>
 					</button>
-					<IconButton size="sm" label={t('settings.scheme.delete')} title={t('settings.scheme.delete')} onclick={() => remove(s)}><TrashIcon size={14} /></IconButton>
-				</li>
-				{#if editing === s.id}
-					<li class="editor">
-						<label class="field">
-							<span class="flabel">{t('settings.scheme.name')}</span>
-							<div class="w-md"><TextField bind:value={draft.name} /></div>
-						</label>
-						{#each SEEDS as key (key)}
-							{@const ok = !!normalizeHex(draft[key])}
-							<label class="field">
-								<span class="flabel">{t(`settings.scheme.seed.${key}`)}</span>
-								<input class="color" type="color" value={normalizeHex(draft[key]) ?? '#000000'} oninput={(e) => (draft[key] = e.currentTarget.value)} aria-label={t(`settings.scheme.seed.${key}`)} />
-								<div class="hex" class:bad={!ok}><TextField mono bind:value={draft[key]} /></div>
-							</label>
-						{/each}
-						{#if check}
-							<p class="figures">
-								{t('settings.scheme.contrast')}
-								<span class:bad={check.text < CONTRAST.text}>{t('settings.scheme.figure.text', { r: ratio(check.text) })}</span>
-								<span>{t('settings.scheme.figure.dim', { r: ratio(check.dim) })}</span>
-								<span>{t('settings.scheme.figure.dim2', { r: ratio(check.dim2) })}</span>
-								<span class:bad={check.link < CONTRAST.link}>{t('settings.scheme.figure.link', { r: ratio(check.link) })}</span>
-							</p>
-							{#if check.problems.length}
-								<p class="problem" role="alert">{check.problems.map((p) => t(`settings.scheme.problem.${p}`)).join(' ')}</p>
-							{/if}
-						{/if}
-						<div class="acts">
-							<Button size="sm" variant="primary" disabled={!seeds || !!check?.problems.length} onclick={save}>{t('settings.scheme.save')}</Button>
-							<Button size="sm" variant="secondary" onclick={close}>{t('settings.scheme.cancel')}</Button>
-						</div>
-					</li>
-				{/if}
+					<button
+						type="button"
+						class="legacy-del"
+						aria-label={t('settings.scheme.delete')}
+						title={t('settings.scheme.delete')}
+						onclick={() => deleteScheme(s.id)}
+					>
+						<XIcon size={11} />
+					</button>
+				</div>
 			{/each}
-		</ul>
-	</SettingsRow>
-{/if}
+		</div>
+	{/if}
+</SettingsRow>
 
 <style>
-	.slot {
+	.preset-grid {
+		display: grid;
+		grid-template-columns: repeat(4, minmax(0, 1fr));
+		gap: 8px;
+		width: 100%;
+	}
+	@media (max-width: 640px) {
+		.preset-grid {
+			grid-template-columns: repeat(2, minmax(0, 1fr));
+		}
+	}
+	.tile {
 		display: flex;
 		align-items: center;
 		gap: 8px;
-	}
-	.schemes {
-		display: flex;
-		flex-direction: column;
-		margin: 0;
-		padding: 0;
-		list-style: none;
-	}
-	.scheme {
-		display: flex;
-		align-items: center;
-		gap: 4px;
-		border-radius: var(--r-sm);
-	}
-	.scheme:hover,
-	.scheme.on {
-		background: var(--surface2);
-	}
-	.pick {
-		display: flex;
-		flex: 1;
-		align-items: center;
-		gap: 10px;
+		height: 40px;
 		min-width: 0;
-		min-height: 32px;
-		padding: 4px 8px;
-		border: none;
-		border-radius: inherit;
-		background: none;
-		color: var(--text);
+		padding: 0 10px 0 8px;
+		border: 1px solid var(--border);
+		border-radius: 10px;
+		background: var(--surface);
+		color: var(--dim);
 		font: inherit;
-		font-size: var(--fs-sm);
+		font-size: var(--fs-xs);
+		font-weight: 500;
 		text-align: left;
 		cursor: pointer;
+		transition:
+			background var(--t-fast) var(--ease-out),
+			border-color var(--t-fast) var(--ease-out),
+			color var(--t-fast) var(--ease-out),
+			box-shadow var(--t-fast) var(--ease-out);
 	}
-	.pick:focus-visible {
-		outline-offset: -2px;
+	.tile:hover {
+		background: var(--surface2);
+		border-color: var(--border-strong);
+		color: var(--text);
 	}
-	/* The scheme in small: its canvas with the accent and link as two marks. */
+	.tile.on {
+		background: var(--surface2);
+		border-color: var(--accent);
+		box-shadow: 0 0 0 1px var(--accent);
+		color: var(--text);
+	}
 	.swatch {
 		display: inline-flex;
-		flex: none;
 		align-items: center;
 		gap: 3px;
-		width: 34px;
-		height: 20px;
-		padding: 0 5px;
-		border: 1px solid var(--border);
-		border-radius: var(--r-sm);
+		height: 22px;
+		padding: 0 6px;
+		border-radius: 7px;
+		box-shadow: inset 0 0 0 1px rgba(128, 128, 128, 0.35);
+		flex-shrink: 0;
 	}
-	.swatch i {
+	.swatch .bar {
 		width: 8px;
-		height: 8px;
-		border-radius: var(--r-full);
+		height: 2.5px;
+		border-radius: 2px;
+		opacity: 0.72;
+	}
+	.swatch .dot {
+		width: 6px;
+		height: 6px;
+		border-radius: 50%;
 	}
 	.name {
 		min-width: 0;
@@ -201,70 +185,68 @@
 		text-overflow: ellipsis;
 		white-space: nowrap;
 	}
-	.kind {
-		flex: none;
-		margin-left: auto;
-		font-size: var(--fs-xs);
-		color: var(--dim);
-	}
-	.editor {
-		display: flex;
-		flex-direction: column;
-		gap: 8px;
-		margin: 4px 0 8px;
-		padding: 12px;
-		border-radius: var(--r-md);
-		background: var(--surface);
-	}
-	.field {
-		display: flex;
-		align-items: center;
-		gap: 10px;
-		font-size: var(--fs-sm);
-	}
-	.flabel {
-		width: 72px;
-		flex: none;
-		color: var(--dim);
-	}
-	.w-md {
-		width: 220px;
-	}
-	.color {
-		width: 28px;
-		height: 28px;
-		flex: none;
-		padding: 0;
-		border: 1px solid var(--border);
-		border-radius: var(--r-sm);
-		background: none;
-		cursor: pointer;
-	}
-	.hex {
-		width: 120px;
-	}
-	.hex.bad :global(input) {
-		border-color: var(--err);
-	}
-	.figures {
+	.legacy-list {
 		display: flex;
 		flex-wrap: wrap;
-		gap: 4px 12px;
-		margin: 0;
-		font-size: var(--fs-xs);
+		gap: 6px;
+		margin-top: 8px;
+	}
+	.legacy-pill {
+		display: inline-flex;
+		align-items: center;
+		gap: 4px;
+		height: 28px;
+		padding: 0 5px 0 7px;
+		border: 1px solid var(--border);
+		border-radius: var(--r-full);
+		background: var(--surface);
 		color: var(--dim);
-		font-variant-numeric: tabular-nums;
+		font-size: var(--fs-2xs);
 	}
-	.figures .bad,
-	.problem {
-		color: var(--err);
+	.legacy-pill.on {
+		border-color: var(--accent);
+		color: var(--text);
 	}
-	.problem {
-		margin: 0;
-		font-size: var(--fs-xs);
+	.legacy-main {
+		display: inline-flex;
+		align-items: center;
+		gap: 6px;
+		padding: 0;
+		border: none;
+		background: none;
+		color: inherit;
+		font: inherit;
+		cursor: pointer;
 	}
-	.acts {
-		display: flex;
-		gap: 8px;
+	.legacy-del {
+		display: inline-flex;
+		align-items: center;
+		justify-content: center;
+		width: 16px;
+		height: 16px;
+		padding: 0;
+		border: none;
+		border-radius: 50%;
+		background: none;
+		color: var(--dim2);
+		cursor: pointer;
+	}
+	.legacy-del:hover {
+		background: var(--surface2);
+		color: var(--text);
+	}
+	.dots {
+		display: inline-flex;
+		align-items: center;
+		gap: 2px;
+		height: 14px;
+		padding: 0 4px;
+		border-radius: var(--r-full);
+		box-shadow: inset 0 0 0 1px rgba(128, 128, 128, 0.3);
+	}
+	.dots i {
+		width: 5px;
+		height: 5px;
+		border-radius: 50%;
 	}
 </style>

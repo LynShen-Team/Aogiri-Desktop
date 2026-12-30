@@ -8,6 +8,7 @@ import {
 	openElsewhere,
 	reconcileLayout,
 	CHAT_SEED_RATIO,
+	TOOL_BOTTOM_RATIO,
 	TOOL_SIDE_RATIO
 } from './canvas';
 import {
@@ -126,6 +127,39 @@ describe('openElsewhere beside the chat', () => {
 	it('creates a root leaf on an empty canvas', () => {
 		const next = openElsewhere(singleLeafLayout([]), panelTab('t1', 'git'), { place: 'side', chatLeaf: null });
 		expect(leavesOf(next.root).map((l) => l.tabs.map((t) => t.panel))).toEqual([['git']]);
+	});
+
+	it('opens a tool below a lone chat in a vertical split', () => {
+		const layout = singleLeafLayout([chatTab('s1')]);
+		const chatLeaf = leavesOf(layout.root)[0];
+		const next = openElsewhere(layout, panelTab('t1', 'term'), { place: 'bottom', chatLeaf: chatLeaf.id });
+		const root = next.root as SplitNode;
+		expect(root.dir).toBe('col');
+		expect(root.ratio).toBeCloseTo(1 - TOOL_BOTTOM_RATIO);
+		expect((root.a as LeafNode).tabs.map((t) => t.panel)).toEqual(['chat:s1']);
+		expect((root.b as LeafNode).tabs.map((t) => t.panel)).toEqual(['term']);
+	});
+
+	it('stacks subsequent bottom tools into the existing bottom leaf', () => {
+		const layout = singleLeafLayout([chatTab('s1')]);
+		const chatLeaf = leavesOf(layout.root)[0];
+		const once = openElsewhere(layout, panelTab('t1', 'term'), { place: 'bottom', chatLeaf: chatLeaf.id });
+		const twice = openElsewhere(once, panelTab('t2', 'git'), { place: 'bottom', chatLeaf: chatLeaf.id });
+		const leaves = leavesOf(twice.root);
+		expect(leaves).toHaveLength(2);
+		expect(leaves[1].tabs.map((t) => t.panel)).toEqual(['term', 'git']);
+		expect(leaves[1].active).toBe('t2');
+	});
+
+	it('opens a right-side tool beside the chat even when a bottom pane exists', () => {
+		const layout = singleLeafLayout([chatTab('s1')]);
+		const chatLeaf = leavesOf(layout.root)[0];
+		const withBottom = openElsewhere(layout, panelTab('t1', 'term'), { place: 'bottom', chatLeaf: chatLeaf.id });
+		const withRight = openElsewhere(withBottom, panelTab('t2', 'team'), { place: 'side', chatLeaf: chatLeaf.id });
+		const leaves = leavesOf(withRight.root);
+		expect(leaves).toHaveLength(3);
+		expect(leaves.find((l) => l.tabs.some((t) => t.panel === 'term'))?.tabs.map((t) => t.panel)).toEqual(['term']);
+		expect(leaves.find((l) => l.tabs.some((t) => t.panel === 'team'))?.tabs.map((t) => t.panel)).toEqual(['team']);
 	});
 });
 
