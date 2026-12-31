@@ -124,6 +124,7 @@
 	import ChatConnectorsSection from './ChatConnectorsSection.svelte';
 	import McpSection from './McpSection.svelte';
 	import AndroidUseSection from './AndroidUseSection.svelte';
+	import ComputerUseSection from './ComputerUseSection.svelte';
 	import ImportSection from './ImportSection.svelte';
 	import type { OpenableImport } from '$lib/agentImport';
 	import SkillsSection from './SkillsSection.svelte';
@@ -161,6 +162,7 @@
 		feedbackVersion = 0,
 		onImported,
 		onOpenSession,
+		onOpenPlugins,
 		project = '',
 		sessions = []
 	}: {
@@ -183,6 +185,8 @@
 		onImported?: (sessions: OpenableImport[]) => void;
 		/** Open a conversation 导入 brought over, in its project (added if needed). */
 		onOpenSession?: (session: OpenableImport) => void;
+		/** Open the full-canvas Plugin Marketplace page. */
+		onOpenPlugins?: () => void;
 		/** The open project's root ('' for none): 权限与沙箱 lists its entries first. */
 		project?: string;
 		/** The open sessions: 权限与沙箱 applies its changes to the running LynShen ones. */
@@ -1749,7 +1753,8 @@
 
 				{:else if activePageKey === 'plugins'}
 					<div class="subpane">
-						<PluginsSection onOpen={(key) => (section = key)} />
+						<PluginsSection onOpen={(key) => (section = key)} {onOpenPlugins} />
+						<div class="stack-gap"><ComputerUseSection /></div>
 						<div class="stack-gap"><McpSection {sessionId} chat={caps(chat).mcpManage ? chat : undefined} /></div>
 						<div class="stack-gap"><AndroidUseSection /></div>
 					</div>

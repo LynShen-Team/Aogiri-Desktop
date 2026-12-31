@@ -18,6 +18,7 @@ mod autostart;
 mod backend;
 mod browser;
 mod capture;
+mod computer_use;
 mod file_preview;
 mod claude_history;
 mod daemon_launch;
@@ -3986,6 +3987,7 @@ static QUITTING: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::
 /// within a few seconds is not waited for. (macOS's Cmd+Q ends the app without
 /// an ExitRequested, so it is not covered.)
 fn begin_quit(app: &AppHandle) {
+    computer_use::cleanup_bridge_file();
     if app.emit("app-quit", ()).is_err() {
         QUITTING.store(true, std::sync::atomic::Ordering::SeqCst);
         app.exit(0);
@@ -4001,8 +4003,14 @@ fn begin_quit(app: &AppHandle) {
 
 #[tauri::command]
 fn quit_app(app: AppHandle) {
+    computer_use::cleanup_bridge_file();
     QUITTING.store(true, std::sync::atomic::Ordering::SeqCst);
     app.exit(0);
+}
+
+/// Runs headless stdio MCP server for `aogiri-cua` (`Aogiri --cua-mcp`).
+pub fn run_cua_mcp_stdio() {
+    computer_use::bridge::run_stdio_mcp();
 }
 
 /// 显示并聚焦主窗口（托盘点击 / 二次启动 / 深链 / Dock 图标 / 浏览器登录成功都会走这里）。
@@ -4148,6 +4156,8 @@ pub fn run() {
             start_daemon_at_launch(app.handle());
             // Claude Code / Codex files an earlier version overwrote go back.
             tool_switch::restore_leftovers();
+            // Initialize Computer Use event emitter & auto-start bridge if enabled.
+            computer_use::init_app_handle(app.handle().clone());
             #[cfg(desktop)]
             {
                 use tauri_plugin_deep_link::DeepLinkExt;
@@ -4342,7 +4352,16 @@ pub fn run() {
             capture::capture_screenshot,
             capture::start_screen_recording,
             capture::stop_screen_recording,
-            capture::process_video
+            capture::process_video,
+            computer_use::cua_status,
+            computer_use::cua_config_set,
+            computer_use::cua_open_privacy_pane,
+            computer_use::cua_request_screen_permission,
+            computer_use::cua_list_apps,
+            computer_use::cua_self_test,
+            computer_use::cua_approve,
+            computer_use::cua_pause,
+            computer_use::cua_emergency_stop
         ])
         .build(tauri::generate_context!())
         .expect("error while running tauri application")
