@@ -187,6 +187,7 @@
 	import { setLocale } from '../../src/lib/i18n';
 	import { fileName, withFiles, withVideo } from '../../src/lib/attachments';
 	import HomePage from '../../src/lib/HomePage.svelte';
+	import PluginsPage from '../../src/lib/PluginsPage.svelte';
 	import CyberEggPage, { type EggSection } from '../../src/lib/cyberEgg/CyberEggPage.svelte';
 	import { egg } from '../../src/lib/cyberEgg/store.svelte';
 	import { rememberProfile } from '../../src/lib/backendProfile';
@@ -204,6 +205,7 @@
 	const NAV_W = Number(mode.get('nav')) || 272;
 	let collapsed = $state(mode.has('collapsed'));
 	let home = $state(mode.has('home'));
+	let pluginsPage = $state(mode.has('plugins'));
 	let settings = $state(mode.has('settings'));
 	// 赛博鸡蛋: its page (&egg), a conversation on its tokens (&eggChat).
 	let eggPage = $state(mode.has('egg'));
@@ -1350,10 +1352,10 @@
 		leftWidth={!collapsed ? NAV_W : SIDEBAR_RAIL_WIDTH}
 		sidebarOpen={!collapsed}
 		onToggleSidebar={() => (collapsed = !collapsed)}
-		heading={!home && !eggPage}
-		title={eggPage ? '赛博鸡蛋' : home ? '主页' : session.chat.title || '对话宽度跟随窗口'}
-		subtitle={eggPage ? { draw: '抽卡', album: '卡册', market: '交易市场', usage: '调用' }[eggSection] : home ? '' : 'lynshen-desktop'}
-		quickTools={eggPage ? [] : multiAgent ? previewQuickTools : []}
+		heading={!home && !eggPage && !pluginsPage}
+		title={eggPage ? '赛博鸡蛋' : pluginsPage ? '插件' : home ? '主页' : session.chat.title || '对话宽度跟随窗口'}
+		subtitle={eggPage ? { draw: '抽卡', album: '卡册', market: '交易市场', usage: '调用' }[eggSection] : home || pluginsPage ? '' : 'lynshen-desktop'}
+		quickTools={eggPage || pluginsPage ? [] : multiAgent ? previewQuickTools : []}
 		onToggleTool={togglePreviewTool}
 		onTogglePin={multiAgent ? togglePreviewPin : undefined}
 		addOptions={eggPage ? [] : multiAgent ? previewAddOptions : [{ key: 'term', label: '终端' }]}
@@ -1373,14 +1375,22 @@
 				onToggleCollapsed={() => (collapsed = !collapsed)}
 				onHome={() => {
 					eggPage = false;
+					pluginsPage = false;
 					home = true;
 				}}
 				homeOpen={home}
-				onEgg={egg.live ? () => (eggPage = true) : undefined}
+				onPlugins={() => {
+					eggPage = false;
+					home = false;
+					pluginsPage = true;
+				}}
+				pluginsOpen={pluginsPage}
+				onEgg={egg.live ? () => { pluginsPage = false; home = false; eggPage = true; } : undefined}
 				eggOpen={eggPage}
 				eggMeta={egg.canDraw ? '可抽' : ''}
 				onSelect={(id) => {
 					home = false;
+					pluginsPage = false;
 					eggPage = false;
 					if (withSubagents) opened.push(`select:${id}`);
 				}}
@@ -1430,7 +1440,14 @@
 				}}
 			/>
 			<div class="canvas" data-testid="canvas">
-				{#if home}
+				{#if pluginsPage}
+					<PluginsPage
+						onOpenImport={() => {
+							section = 'import';
+							settings = true;
+						}}
+					/>
+				{:else if home}
 					<HomePage
 						projects={store.userProjects}
 						modelPicker={gatewayModels}
@@ -1618,6 +1635,12 @@
 					onClose={() => (settings = false)}
 					onImported={(list) => opened.push(...list.map((s) => `listed:${s.engine}:${s.id}`))}
 					onOpenSession={(s) => opened.push(`import:${s.engine}:${s.id}:${s.cwd}`)}
+					onOpenPlugins={() => {
+						settings = false;
+						home = false;
+						eggPage = false;
+						pluginsPage = true;
+					}}
 				/>
 			{/if}
 		</div>

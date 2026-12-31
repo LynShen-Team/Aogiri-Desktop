@@ -1,13 +1,11 @@
 <script lang="ts">
-	// Settings → 插件. LynShen has no plugin system of its own yet: skills and
-	// MCP servers are managed one by one (Settings → 技能, MCP 服务器). What
-	// other coding agents call plugins (Claude Code, Codex, ZCode) bundle both
-	// — and commands and hooks — so this page lists the plugins they have
-	// turned on, with the skills and servers in each that can be imported.
-	// When LynShen gains plugins, its own go on this page above these.
+	// Settings → 插件与 MCP: calm launcher card pointing to the top-level
+	// full-canvas 「插件」 directory (Codex / Claude style), plus the existing
+	// foreign-agent plugin scanner (#plugins-foreign) for local imports.
 	import { onMount } from 'svelte';
 	import ArrowsClockwiseIcon from 'phosphor-svelte/lib/ArrowsClockwiseIcon';
 	import CircleNotchIcon from 'phosphor-svelte/lib/CircleNotchIcon';
+	import PuzzlePieceIcon from 'phosphor-svelte/lib/PuzzlePieceIcon';
 	import { importScan } from '$lib/protocol';
 	import { foreignPlugins, type ForeignPlugin } from '$lib/skills';
 	import { SOURCE_LABELS } from '$lib/agentImport';
@@ -18,7 +16,13 @@
 	import SettingsSection from './SettingsSection.svelte';
 	import SettingsRow from './SettingsRow.svelte';
 
-	let { onOpen }: { onOpen: (section: 'skills' | 'mcp' | 'import') => void } = $props();
+	let {
+		onOpen,
+		onOpenPlugins
+	}: {
+		onOpen: (section: 'skills' | 'mcp' | 'import') => void;
+		onOpenPlugins?: () => void;
+	} = $props();
 
 	let plugins = $state<ForeignPlugin[] | null>(null);
 	let loading = $state(false);
@@ -37,7 +41,6 @@
 	}
 	onMount(scan);
 
-	/** `2 个技能 · 1 个 MCP 服务器：docx, xlsx, files`, leaving out what it has none of. */
 	function contents(p: ForeignPlugin): string {
 		const parts = [
 			p.skills.length ? t('settings.plugins.skillCount', { n: p.skills.length }) : '',
@@ -47,7 +50,16 @@
 	}
 </script>
 
-<div class="intro"><Notice tone="info">{t('settings.plugins.intro')}</Notice></div>
+<div class="launcher">
+	<div class="l-ico"><PuzzlePieceIcon size={18} /></div>
+	<div class="l-txt">
+		<div class="l-title">插件市场</div>
+		<div class="l-desc">已移至左侧栏「插件」，内置常用外部生态插件开箱即用，也支持导入本地下载的插件。</div>
+	</div>
+	{#if onOpenPlugins}
+		<Button size="sm" variant="primary" onclick={onOpenPlugins}>打开插件市场</Button>
+	{/if}
+</div>
 
 <SettingsSection id="plugins-foreign" title={t('settings.plugins.foreign')} description={t('settings.plugins.foreignHint')}>
 	{#snippet action()}
@@ -91,8 +103,42 @@
 </SettingsSection>
 
 <style>
-	.intro {
-		margin-top: 18px;
+	.launcher {
+		display: flex;
+		align-items: center;
+		gap: 12px;
+		padding: 14px 16px;
+		border: 1px solid var(--border);
+		border-radius: var(--r-md);
+		background: var(--surface);
+		margin-bottom: 6px;
+	}
+	.l-ico {
+		width: 36px;
+		height: 36px;
+		border-radius: 10px;
+		background: var(--panel);
+		border: 1px solid var(--border);
+		color: var(--logo-light);
+		display: inline-flex;
+		align-items: center;
+		justify-content: center;
+		flex-shrink: 0;
+	}
+	.l-txt {
+		flex: 1;
+		min-width: 0;
+	}
+	.l-title {
+		font-size: var(--fs-sm);
+		font-weight: 600;
+		color: var(--text);
+	}
+	.l-desc {
+		margin-top: 2px;
+		font-size: var(--fs-xs);
+		color: var(--dim);
+		line-height: 1.45;
 	}
 	.pad {
 		padding: 12px 0;

@@ -14,6 +14,7 @@
 	import FolderOpenIcon from 'phosphor-svelte/lib/FolderOpenIcon';
 	import ChatsIcon from 'phosphor-svelte/lib/ChatsIcon';
 	import HouseIcon from 'phosphor-svelte/lib/HouseIcon';
+	import PuzzlePieceIcon from 'phosphor-svelte/lib/PuzzlePieceIcon';
 	import EggIcon from 'phosphor-svelte/lib/EggIcon';
 	import WarningCircleIcon from 'phosphor-svelte/lib/WarningCircleIcon';
 	import CheckIcon from 'phosphor-svelte/lib/CheckIcon';
@@ -86,6 +87,8 @@
 		agentPending = () => 0,
 		onHome = () => {},
 		homeOpen = false,
+		onPlugins,
+		pluginsOpen = false,
 		onEgg,
 		eggOpen = false,
 		eggMeta = '',
@@ -141,6 +144,9 @@
 		onHome?: () => void;
 		/** The home page is in front. */
 		homeOpen?: boolean;
+		/** The full-canvas plugin directory (Codex / Claude style). */
+		onPlugins?: () => void;
+		pluginsOpen?: boolean;
 		/** 赛博鸡蛋 (src/lib/cyberEgg): its page; unset while no round runs. */
 		onEgg?: () => void;
 		eggOpen?: boolean;
@@ -547,6 +553,11 @@
 		<button class="row" data-nav-ico="home" class:on={homeOpen} onclick={() => (onHome(), endPeek())} aria-label={t('shell.home.title')} data-tip={folded ? t('shell.home.title') : undefined} data-tip-side="right">
 			<HouseIcon size={16} weight={homeOpen ? 'fill' : 'regular'} /><span class="label">{t('shell.home.title')}</span>
 		</button>
+		{#if onPlugins}
+			<button class="row" data-nav-ico="plugins" class:on={pluginsOpen} onclick={() => (onPlugins?.(), endPeek())} aria-label="插件" data-tip={folded ? '插件' : undefined} data-tip-side="right">
+				<PuzzlePieceIcon size={16} weight={pluginsOpen ? 'fill' : 'regular'} /><span class="label">插件</span>
+			</button>
+		{/if}
 		{#if onEgg}
 			<button
 				class="row"

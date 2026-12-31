@@ -112,6 +112,7 @@
 	import ColumnsIcon from 'phosphor-svelte/lib/ColumnsIcon';
 	import RowsIcon from 'phosphor-svelte/lib/RowsIcon';
 	import HomePage from '$lib/HomePage.svelte';
+	import PluginsPage from '$lib/PluginsPage.svelte';
 	import TitleBar from '$lib/shell/TitleBar.svelte';
 	import ProjectMenu from '$lib/shell/ProjectMenu.svelte';
 	import TabChromePopover from '$lib/workbench/TabChromePopover.svelte';
@@ -298,12 +299,23 @@
 	// The home page over the canvas (项目 / 最近 and a box to start a
 	// conversation); a session shown on the canvas closes it.
 	let showHome = $state(false);
+	let showPlugins = $state(false);
 	function openHome() {
+		showSettings = false;
+		showEgg = false;
+		showPlugins = false;
+		crossfade(() => {
+			projectPageId = null;
+			showHome = true;
+		});
+	}
+	function openPlugins() {
 		showSettings = false;
 		showEgg = false;
 		crossfade(() => {
 			projectPageId = null;
-			showHome = true;
+			showHome = false;
+			showPlugins = true;
 		});
 	}
 	/** A new conversation outside any project (~/Documents/LynShen), as the
@@ -2010,9 +2022,9 @@
 		sidebarOpen={!sidebarCollapsed}
 		onToggleSidebar={toggleSidebar}
 		showToggle={!showSetup}
-		heading={!showEgg && !showSetup && !homeShown && !pageProject && !!active}
-		title={showEgg ? t('egg.title') : showSetup ? 'Aogiri' : pageProject ? pageProject.name : showHome || !active ? t('shell.home.title') : shownTitle(active.chat.title)}
-		subtitle={showEgg ? t(`egg.nav.${eggSection}`) : showSetup || showHome || pageProject || !activeProject || activeProject.home ? '' : activeProject.name}
+		heading={!showEgg && !showSetup && !homeShown && !showPlugins && !pageProject && !!active}
+		title={showEgg ? t('egg.title') : showSetup ? 'Aogiri' : showPlugins ? '插件' : pageProject ? pageProject.name : showHome || !active ? t('shell.home.title') : shownTitle(active.chat.title)}
+		subtitle={showEgg ? t(`egg.nav.${eggSection}`) : showSetup || showHome || showPlugins || pageProject || !activeProject || activeProject.home ? '' : activeProject.name}
 		quickTools={showEgg || showSetup ? [] : quickTools}
 		onToggleTool={toggleQuickTool}
 		onTogglePin={togglePinTool}
@@ -2083,6 +2095,8 @@
 				eggMeta={egg.canDraw ? t('egg.nav.sidebarCan') : ''}
 				onHome={openHome}
 				homeOpen={showHome}
+				onPlugins={openPlugins}
+				pluginsOpen={showPlugins}
 				footer={{
 					loggedIn: signedInNow,
 					updateAvailable: updater.available,
@@ -2101,7 +2115,9 @@
 			<!-- THE CANVAS: workspace tabs on top, one mosaic for chats, tool panels,
 			     TUI and audit tiles below. -->
 			<div class="canvas">
-				{#if homeShown}
+				{#if showPlugins}
+					<PluginsPage onOpenImport={() => openSettings('import')} />
+				{:else if homeShown}
 					<HomePage
 						projects={store.userProjects}
 						agents={agentDirectory.agents}
@@ -2130,7 +2146,7 @@
 					{/key}
 				{/if}
 
-				<div class="stage" class:covered={homeShown || !!pageProject}>
+				<div class="stage" class:covered={homeShown || showPlugins || !!pageProject}>
 					{#if store.loaded && store.shownSessions.length === 0}
 						<!-- The home page covers an empty canvas. -->
 					{:else}
@@ -2310,6 +2326,7 @@
 					{feedbackVersion}
 					onImported={listImported}
 					onOpenSession={openImportedSession}
+					onOpenPlugins={openPlugins}
 					project={activeProject && !activeProject.chats ? activeProject.path : ''}
 					sessions={store.allSessions}
 					onClose={closeSettings}
