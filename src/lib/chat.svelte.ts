@@ -49,6 +49,8 @@ import {
 } from './sessions/sessionMessage';
 import { sessionInbox } from './sessions/inbox.svelte';
 import { endLive, liveText, startLive } from './liveText';
+import { getInlineImage, stashInlineImage } from './inlineImages';
+export { getInlineImage };
 
 /** Where a sent message is before its reply starts: accepted locally, the
  *  engine is connecting to the model gateway, connected and waiting for the
@@ -65,6 +67,8 @@ export interface TurnStats {
 	genMs?: number;
 	inTokens: number;
 	outTokens: number;
+	/** Cached input tokens read during this turn, when reported by the engine. */
+	cachedInTokens?: number;
 	files: number;
 	added: number;
 	removed: number;
@@ -596,7 +600,7 @@ function utf8Over(text: string, max: number): boolean {
 export function replayShows(name: string, output: string): boolean {
 	const o = outputObject(output);
 	const text = (v: unknown) => typeof v === 'string' && v !== '';
-	if (name === 'read' && o && ((o.kind === 'image' && text(o.base64)) || (text(o.content) && text(o.hashlines)))) return true;
+	if (name === 'read' && o && ((o.kind === 'image' && (text(o.base64) || text(o.path))) || (text(o.content) && text(o.hashlines)))) return true;
 	if (utf8Over(output, 16 * 1024)) return false;
 	return !(typeof o?.diff === 'string' && utf8Over(o.diff, 8 * 1024));
 }
@@ -628,6 +632,7 @@ export function recordedTurn(it: Record<string, unknown>): TurnStats | null {
 		...(typeof it.ttft_ms === 'number' ? { ttft: it.ttft_ms } : {}),
 		inTokens: num(it.input_tokens),
 		outTokens: num(it.output_tokens),
+		...(typeof it.cached_input_tokens === 'number' ? { cachedInTokens: num(it.cached_input_tokens) } : {}),
 		files: 0,
 		added: 0,
 		removed: 0,
@@ -796,13 +801,52 @@ export function countDiffLines(diff: string): { added: number; removed: number }
  *  An image a `read` call returns (`name`) keeps no pixels: its card shows
  *  the file's name only, and a screenshot held 300 KB to 1 MB of base64 in
  *  memory for as long as its conversation was open. */
+function stripNestedBase64(value: unknown): boolean {
+	if (!value || typeof value !== 'object') return false;
+	let stripped = false;
+	if (Array.isArray(value)) {
+		for (const item of value) {
+			if (stripNestedBase64(item)) stripped = true;
+		}
+		return stripped;
+	}
+	const obj = value as Record<string, unknown>;
+	if (typeof obj.base64 === 'string') {
+		delete obj.base64;
+		stripped = true;
+	}
+	for (const v of Object.values(obj)) {
+		if (v && typeof v === 'object' && stripNestedBase64(v)) stripped = true;
+	}
+	return stripped;
+}
+
 const TOOL_OUTPUT_MAX = 64 * 1024;
 export function boundedOutput(output: string, name = ''): string {
-	if (name === 'read' && output.includes('"base64"')) {
+	// Strip `base64` fields from ALL tool outputs so image payloads (`read`,
+	// `generate_image`, `view_image`, MCP screenshots) never bloat reactive
+	// Svelte state forever. Lightweight metadata (`path`, `paths`, `mime`,
+	// `width`, `height`, `bytes`, `kind`, …) is kept intact; pathless inline
+	// raster images get a tiny `image_ref` into a bounded non-reactive LRU.
+	if (output.includes('"base64"')) {
 		const o = outputObject(output);
-		if (o?.kind === 'image' && typeof o.base64 === 'string') {
-			delete o.base64;
-			return JSON.stringify(o);
+		if (o) {
+			let changed = false;
+			if (typeof o.base64 === 'string') {
+				const hasDiskPath =
+					(typeof o.path === 'string' && o.path.length > 0) ||
+					(Array.isArray(o.paths) && o.paths.some((p) => typeof p === 'string' && p.length > 0));
+				if (!hasDiskPath && name !== 'read' && o.kind === 'image') {
+					const ref = stashInlineImage(typeof o.mime === 'string' ? o.mime : 'image/png', o.base64);
+					if (ref) o.image_ref = ref;
+				}
+				delete o.base64;
+				changed = true;
+			}
+			for (const [k, v] of Object.entries(o)) {
+				if (k !== 'base64' && v && typeof v === 'object' && stripNestedBase64(v)) changed = true;
+			}
+			if (changed) output = JSON.stringify(o);
 		}
 	}
 	if (output.length <= TOOL_OUTPUT_MAX) return output;
@@ -812,11 +856,10 @@ export function boundedOutput(output: string, name = ''): string {
 		const value = JSON.parse(output) as unknown;
 		if (value && typeof value === 'object' && !Array.isArray(value)) {
 			const out: Record<string, unknown> = {};
-			// An image's pixels are kept whole (cut, they would not decode).
 			for (const [k, v] of Object.entries(value as Record<string, unknown>))
-				out[k] = typeof v === 'string' && k !== 'base64' ? cut(v, TOOL_OUTPUT_MAX / 2) : v;
+				out[k] = typeof v === 'string' ? cut(v, TOOL_OUTPUT_MAX / 2) : v;
 			const text = JSON.stringify(out);
-			if (text.length <= TOOL_OUTPUT_MAX * 2 || typeof out.base64 === 'string') return text;
+			if (text.length <= TOOL_OUTPUT_MAX * 2) return text;
 		}
 	} catch {
 		/* plain text */
@@ -1290,6 +1333,8 @@ export class ChatState {
 	#genMs = 0;
 	#turnIn = 0;
 	#turnOut = 0;
+	#turnCachedIn = 0;
+	#turnHasCache = false;
 	#turnTools = 0;
 	#turnCostStart = 0;
 	#lastTurn: TurnStats | null = null;
@@ -1484,6 +1529,7 @@ export class ChatState {
 			...(this.#genMs > 0 ? { genMs: this.#genMs } : {}),
 			inTokens: this.#turnIn,
 			outTokens: this.#turnOut,
+			...(this.#turnHasCache ? { cachedInTokens: this.#turnCachedIn } : {}),
 			files: edits.length,
 			added: edits.reduce((n, e) => n + e.added, 0),
 			removed: edits.reduce((n, e) => n + e.removed, 0),
@@ -1498,7 +1544,8 @@ export class ChatState {
 		this.#turnStart = null;
 		this.#firstOutput = null;
 		this.#genMs = 0;
-		this.#turnIn = this.#turnOut = this.#turnTools = this.#turnSegments = 0;
+		this.#turnIn = this.#turnOut = this.#turnCachedIn = this.#turnTools = this.#turnSegments = 0;
+		this.#turnHasCache = false;
 		this.#segStart = null;
 		for (let i = this.messages.length - 1; i >= 0; i--) {
 			const m = this.messages[i];
@@ -1607,7 +1654,8 @@ export class ChatState {
 		this.#firstOutput = null;
 		this.#genStart = null;
 		this.#genMs = 0;
-		this.#turnIn = this.#turnOut = this.#turnTools = this.#turnSegments = 0;
+		this.#turnIn = this.#turnOut = this.#turnCachedIn = this.#turnTools = this.#turnSegments = 0;
+		this.#turnHasCache = false;
 		this.#turnCostStart = this.cost;
 		this.#turnBillingIds = [];
 		this.#lastTurn = null;
@@ -2703,10 +2751,17 @@ export class ChatState {
 				const inn = num(ev.input_tokens);
 				// Engines without cache figures (acp) leave the field out.
 				if (typeof ev.cached_input_tokens === 'number') {
-					const cached = ev.cached_input_tokens;
-					if (this.#cacheWatch.check(inn, cached) && this.busy) this.cacheMiss = { input: inn, cached };
+					const rawCached = ev.cached_input_tokens;
+					const cached = Math.min(Math.max(0, rawCached), inn);
+					if (this.#cacheWatch.check(inn, rawCached) && this.busy) this.cacheMiss = { input: inn, cached: rawCached };
 					this.cacheInput += inn;
-					this.cacheRead += Math.min(cached, inn);
+					this.cacheRead += cached;
+					if (this.#turnStart !== null) {
+						this.#turnCachedIn += cached;
+						this.#turnHasCache = true;
+					} else if (this.#lastTurn) {
+						this.#lastTurn.cachedInTokens = (this.#lastTurn.cachedInTokens ?? 0) + cached;
+					}
 				}
 				this.totalIn += inn;
 				this.totalOut += out;

@@ -369,6 +369,7 @@
 		segments: 2,
 		inTokens: 18400,
 		outTokens: 2100,
+		cachedInTokens: 15200,
 		files: 3,
 		added: 42,
 		removed: 7,
@@ -1470,17 +1471,34 @@
 					<div class="subpane">
 						{@render loginNotice()}
 						{#if monoizeUser}
-							<AccountPage
-								user={monoizeUser}
-								balance={monoizeTotal}
-								logoutError={monoizeLogoutError}
-								onRelogin={() => (editing = '__monoize__')}
-								onLogout={doMonoizeLogout}
-								onSquare={openMonoizeSquare}
-								onApiKey={() => openProviderCard('monoize')}
-								onUsage={() => (section = 'usage')}
-								onPurchase={() => (section = 'purchase')}
-							/>
+							<div class="acct-subtabs">
+								<Segmented
+									value={current}
+									options={[
+										{ value: 'account', label: t('settings.accountPage.overviewTab') },
+										{ value: 'devices', label: t('settings.section.devices') },
+										{ value: 'invite', label: t('settings.accountPage.inviteTab') }
+									]}
+									onChange={(v) => (section = v)}
+								/>
+							</div>
+							{#if current === 'devices'}
+								<div id="set-devices"><DevicesSection onSignIn={() => { section = 'account'; editing = '__monoize__'; }} onTopUp={() => (section = 'purchase')} /></div>
+							{:else if current === 'invite'}
+								<div id="set-invite"><InviteSection onSignIn={() => { section = 'account'; editing = '__monoize__'; }} /></div>
+							{:else}
+								<AccountPage
+									user={monoizeUser}
+									balance={monoizeTotal}
+									logoutError={monoizeLogoutError}
+									onRelogin={() => (editing = '__monoize__')}
+									onLogout={doMonoizeLogout}
+									onSquare={openMonoizeSquare}
+									onApiKey={() => openProviderCard('monoize')}
+									onUsage={() => (section = 'usage')}
+									onPurchase={() => (section = 'purchase')}
+								/>
+							{/if}
 						{:else if account.state === 'loading'}
 							<div class="acct-wait" role="status" aria-live="polite">
 								<CircleNotchIcon size={16} class="spin" />
@@ -1499,8 +1517,6 @@
 								</SettingsRow>
 							</SettingsSection>
 						{/if}
-						<div class="stack-gap" id="set-devices"><DevicesSection onSignIn={() => { section = 'account'; editing = '__monoize__'; }} onTopUp={() => (section = 'purchase')} /></div>
-						<div class="stack-gap" id="set-invite"><InviteSection onSignIn={() => { section = 'account'; editing = '__monoize__'; }} /></div>
 					</div>
 
 				{:else if activePageKey === 'usage'}
@@ -2642,6 +2658,9 @@
 		text-overflow: ellipsis;
 	}
 	/* Settings → 账户 while the account is read: the page's first line, quiet. */
+	.acct-subtabs {
+		margin-bottom: 16px;
+	}
 	.acct-wait {
 		display: flex;
 		align-items: center;

@@ -74,7 +74,7 @@
 	import { browser } from '$lib/browser.svelte';
 	import { prefs } from '$lib/prefs.svelte';
 	import { CHAT_PAD, CHAT_PAD_RAIL, CHAT_W_STANDARD, chatColumnPad, chatColumnWidth } from '$lib/chatWidth';
-	import { ReaderInput, followAfterScroll, followTop, shortOfEnd } from '$lib/chatFollow';
+	import { ReaderInput, ScrollOwner, followTop, shortOfEnd } from '$lib/chatFollow';
 	import { getLocale, t } from '$lib/i18n';
 	import { sessionGreeting } from '$lib/greetings';
 	import type { SessionStore } from '$lib/session.svelte';
@@ -1587,56 +1587,52 @@
 		pickerKey(e);
 	}
 
-	// The position this pane last pinned to the end, and the last one seen.
-	let pinnedTop = -1;
-	let lastTop = 0;
-	// The reader scrolling by hand (a pointer held in the list, a scroll key):
-	// only then does a move up stop following.
+	// Deterministic scroll-owner state machine separating user, programmatic,
+	// and layout scroll events so once the user detaches, streaming deltas and
+	// virtualizer layout compensations never hijack scrollTop back to bottom.
 	const reader = new ReaderInput(() => scroller);
-	// The content's and the view's size at the last scroll event or pin: a
-	// move up without a change since is the reader's.
-	let seen = [0, 0];
+	const scrollOwner = new ScrollOwner();
+	let touchStartY = 0;
+
 	function onScroll() {
 		if (!scroller) return;
-		const top = scroller.scrollTop;
-		const resized = scroller.scrollHeight !== seen[0] || scroller.clientHeight !== seen[1];
-		// The scroll event of our own pin says nothing about the reader; with
-		// nothing left to scroll it is the end all the same. A move up with a
-		// size change and no hand on the list is the layout's: it leaves
-		// following as it was, and pins the end again while following
-		// (chatFollow followAfterScroll).
-		if (top !== pinnedTop || scroller.scrollHeight <= scroller.clientHeight) {
-			const follows = followAfterScroll(scroller, top, lastTop, reader.active, resized);
-			if (follows !== null) atBottom = follows;
-			else if (atBottom) requestAnimationFrame(follow);
-		}
-		lastTop = top;
-		seen = [scroller.scrollHeight, scroller.clientHeight];
+		const decision = scrollOwner.onScroll(scroller, scroller.scrollTop, reader.active);
+		atBottom = decision.mode === 'follow';
+		if (decision.repin && atBottom) requestAnimationFrame(follow);
 	}
-	/** Wheel up leaves the end. Caught at the input: WebKit applies the
-	 *  scroll a frame later, and while a reply streams the next pin would
-	 *  undo it before any scroll event shows it. Not over a menu, which keeps
-	 *  the wheel (ui/PopMenu.svelte), nor with nothing to scroll (a new
-	 *  conversation): the jump-to-end button came up there. */
+	/** Wheel up leaves follow mode immediately at input time (before WebKit's
+	 *  next-frame scroll event) so an in-flight ResizeObserver pin can't undo it. */
 	function onWheel(e: WheelEvent) {
-		if (e.deltaY >= 0 || !scroller || scroller.scrollHeight <= scroller.clientHeight) return;
+		if (e.deltaY >= 0 || !scroller) return;
 		if ((e.target as Element | null)?.closest?.('.pop')) return;
+		const canScroll = scroller.scrollHeight > scroller.clientHeight;
+		if (!canScroll) return;
+		scrollOwner.onUserScrollUp(true);
 		atBottom = false;
+	}
+	function onTouchStart(e: TouchEvent) {
+		touchStartY = e.touches[0]?.clientY ?? 0;
+	}
+	function onTouchMove(e: TouchEvent) {
+		if (!scroller || scroller.scrollHeight <= scroller.clientHeight) return;
+		const y = e.touches[0]?.clientY ?? touchStartY;
+		// Finger dragged downward scrolls content upward toward older messages.
+		if (y - touchStartY > 6) {
+			scrollOwner.onUserScrollUp(true);
+			atBottom = false;
+		}
+	}
+	function onLayoutScroll(nextTop: number) {
+		if (scroller) scrollOwner.beginLayoutAdjustment(nextTop, scroller);
 	}
 	function pin() {
 		if (!scroller) return;
+		const target = scroller.scrollHeight - scroller.clientHeight;
+		scrollOwner.beginProgrammatic(Math.max(0, target), scroller);
 		scroller.scrollTop = scroller.scrollHeight;
-		pinnedTop = scroller.scrollTop;
-		seen = [scroller.scrollHeight, scroller.clientHeight];
+		scrollOwner.beginProgrammatic(scroller.scrollTop, scroller);
 	}
-	// Follow the content as it grows. The smoothed reveal changes height every
-	// frame, which a scroll-event listener can't see, so observe the content's
-	// size directly. Idle (a conversation loading): stick to the bottom.
-	// While a reply streams: reveal it only until the latest message reaches
-	// the top, then hold still, so the text being read never moves. The view
-	// is observed too: a card under it that closes (the recap card, an
-	// answered approval) makes it taller, and following then pins the end
-	// again (onScroll does not take the move it causes for the reader's).
+	// Follow the content as it grows while scrollOwner is in 'follow' mode.
 	let contentEl = $state<HTMLElement | null>(null);
 	$effect(() => {
 		if (!contentEl || !scroller) return;
@@ -1646,26 +1642,35 @@
 		return () => ro.disconnect();
 	});
 	function follow() {
-		if (!scroller || !contentEl || !atBottom) return;
+		if (!scroller || !contentEl || !scrollOwner.following) return;
 		const top = followTop(scroller, contentEl, chat.busy);
+		scrollOwner.beginProgrammatic(top, scroller);
 		scroller.scrollTop = top;
-		pinnedTop = scroller.scrollTop;
-		seen = [scroller.scrollHeight, scroller.clientHeight];
-		if (shortOfEnd(scroller, top)) atBottom = false;
+		scrollOwner.beginProgrammatic(scroller.scrollTop, scroller);
+		if (shortOfEnd(scroller, top)) {
+			scrollOwner.detachForNavigation();
+			atBottom = false;
+		}
 	}
 	// The app's own moves away from the end, on the reader's request (a find
 	// hit, a mark on the rail), stop following: they are no hand scroll.
 	$effect(() => {
-		if (findActive != null) untrack(() => (atBottom = false));
+		if (findActive != null)
+			untrack(() => {
+				scrollOwner.detachForNavigation();
+				atBottom = false;
+			});
 	});
 	async function scrollToEnd(force = false) {
 		await tick();
-		if (scroller && (atBottom || force)) {
+		if (scroller && (scrollOwner.following || force)) {
+			scrollOwner.followNow();
 			pin();
 			atBottom = true;
 		}
 	}
 	function jumpToBottom() {
+		scrollOwner.followNow();
 		atBottom = true;
 		scrollToEnd(true);
 	}
@@ -2161,10 +2166,10 @@
 		onStopAgent={teamOps ? stopAgent : undefined}
 		onOpenTeam={teamPanel ? openTeam : undefined}
 	/>
-	<main bind:this={scroller} onscroll={onScroll} onwheel={onWheel} onpointerdown={reader.down}>
+	<main bind:this={scroller} onscroll={onScroll} onwheel={onWheel} ontouchstart={onTouchStart} ontouchmove={onTouchMove} onpointerdown={reader.down}>
 		<!-- svelte-ignore a11y_no_static_element_interactions -->
 		<div bind:this={contentEl} oncontextmenu={onFileMenu}>
-			<MessageList bind:this={messageList} bind:mark messages={chat.messages} {streamingMsg} {streamingReasoning} phase={chat.phase} call={chat.call} turnSince={chat.turnRunningSince} waiting={!!chat.pendingApproval || !!chat.trustPrompt} compactionTokens={chat.compactionTokens} retry={chat.retry} autoRetry={chat.autoRetry} onAutoRetryNow={() => autoRetry.now(chat)} onAutoRetryCancel={() => autoRetry.cancel(chat)} {findActive} {scroller} onEdit={editMessage} onCite={citeText} onNote={noteRequirement} onRewind={rewindToMessage} onFile={openChatFile} onAttachment={openAttachment} onDismiss={(m) => (chat.messages = chat.messages.filter((x) => x !== m))} backend={chat.backendId} provider={chat.provider ?? ''} onErrorAction={fixError} planWaitUntil={planWaits.until(session.id)} onCancelPlanWait={() => planWaits.cancel(session.id)} traceOf={traceable ? traceOf : undefined} agents={allAgents} onOpenAgent={traceable ? openAgent : undefined} onAgentChanges={viewAgentChanges} onMergeAgent={mergeAgent} onStopAgent={chat.backendId === 'lynshen' ? stopAgent : undefined} onPickAttempt={pickAttempt} attemptPicks={chat.attemptPicks} sendOf={(id) => chat.sendOf(id)} {onOpenSession} onPlan={planAction} onOpenPlan={(id) => planPages.open(session.id, id)} {planMode} onChanges={onOpenChanges ? openChanges : undefined} onOpenEdited={openEdited} onFork={canFork ? (keep) => (forkAt = keep) : undefined} busy={turnOpen} foldTurns={prefs.foldTurns} root={project?.path || chat.cwd || ''} onReveal={revealFile} onSchedule={scheduleFrom} onDeclineSchedule={(p) => proposals.set(p.id, 'declined')} scheduleState={(id) => proposals.state(id, agentDirectory.schedules)} />
+			<MessageList bind:this={messageList} bind:mark messages={chat.messages} {streamingMsg} {streamingReasoning} phase={chat.phase} call={chat.call} turnSince={chat.turnRunningSince} waiting={!!chat.pendingApproval || !!chat.trustPrompt} compactionTokens={chat.compactionTokens} retry={chat.retry} autoRetry={chat.autoRetry} onAutoRetryNow={() => autoRetry.now(chat)} onAutoRetryCancel={() => autoRetry.cancel(chat)} {findActive} {scroller} {onLayoutScroll} onEdit={editMessage} onCite={citeText} onNote={noteRequirement} onRewind={rewindToMessage} onFile={openChatFile} onAttachment={openAttachment} onDismiss={(m) => (chat.messages = chat.messages.filter((x) => x !== m))} backend={chat.backendId} provider={chat.provider ?? ''} onErrorAction={fixError} planWaitUntil={planWaits.until(session.id)} onCancelPlanWait={() => planWaits.cancel(session.id)} traceOf={traceable ? traceOf : undefined} agents={allAgents} onOpenAgent={traceable ? openAgent : undefined} onAgentChanges={viewAgentChanges} onMergeAgent={mergeAgent} onStopAgent={chat.backendId === 'lynshen' ? stopAgent : undefined} onPickAttempt={pickAttempt} attemptPicks={chat.attemptPicks} sendOf={(id) => chat.sendOf(id)} {onOpenSession} onPlan={planAction} onOpenPlan={(id) => planPages.open(session.id, id)} {planMode} onChanges={onOpenChanges ? openChanges : undefined} onOpenEdited={openEdited} onFork={canFork ? (keep) => (forkAt = keep) : undefined} busy={turnOpen} foldTurns={prefs.foldTurns} root={project?.path || chat.cwd || ''} onReveal={revealFile} onSchedule={scheduleFrom} onDeclineSchedule={(p) => proposals.set(p.id, 'declined')} scheduleState={(id) => proposals.state(id, agentDirectory.schedules)} />
 		</div>
 		{#if chat.booting && chat.engineState !== 'exited'}
 			<div class="welcome spawning">

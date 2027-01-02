@@ -1,5 +1,6 @@
 import { describe, it, expect } from 'vitest';
-import { renderMarkdown } from './markdown';
+import { clearMarkdownCache, renderMarkdown } from './markdown';
+import { setLocale } from './i18n';
 
 describe('renderMarkdown file references', () => {
 	it('links file paths in prose, lists and inline code', () => {
@@ -58,5 +59,28 @@ describe('renderMarkdown on a long text', () => {
 			Array.prototype.concat = concat;
 		}
 		expect(copied).toBeLessThan(text.length);
+	});
+});
+
+describe('renderMarkdown LRU cache', () => {
+	it('returns cached HTML on repeated calls and separates cache keys by locale', () => {
+		clearMarkdownCache();
+		setLocale('zh');
+		const md = '```ts\nconst x = 1;\n```';
+		const zh1 = renderMarkdown(md);
+		const zh2 = renderMarkdown(md);
+		expect(zh2).toBe(zh1);
+		expect(zh1).toContain('>复制<');
+
+		setLocale('en');
+		const en1 = renderMarkdown(md);
+		expect(en1).toContain('>Copy<');
+		expect(en1).not.toBe(zh1);
+
+		// Eviction keeps cache bounded when > 400 unique entries are rendered.
+		for (let i = 0; i < 420; i++) {
+			expect(renderMarkdown(`item ${i}`)).toContain(`item ${i}`);
+		}
+		setLocale('zh');
 	});
 });

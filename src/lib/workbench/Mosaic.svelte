@@ -381,6 +381,7 @@
 	<section
 		class="leaf"
 		class:maxed={layout.maximized === leaf.id}
+		class:covered={!!layout.maximized && layout.maximized !== leaf.id}
 		class:focus={focused === leaf.id}
 		class:droptarget={drag?.live && zoneOf(hover)?.leafId === leaf.id}
 		data-leaf={leaf.id}
@@ -557,6 +558,10 @@
 		inset: 0;
 		z-index: 6;
 		box-shadow: inset 0 0 0 1px color-mix(in oklab, var(--accent) 45%, var(--border));
+	}
+	.leaf.covered {
+		visibility: hidden;
+		pointer-events: none;
 	}
 	/* The pane a dragged tab would land in: a border on the pane itself. */
 	.leaf.droptarget {

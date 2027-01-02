@@ -513,6 +513,9 @@ const settings = {
 			refreshNeedProvider: '请先添加该 Provider',
 		},
 		accountPage: {
+			overviewTab: '概览',
+			inviteTab: '邀请奖励',
+			quickSection: '常用入口',
 			invite: '邀请好友',
 			inviteSub: '好友达标后得赠送额度',
 			devices: '授权设备',
@@ -2009,6 +2012,9 @@ const settings = {
 			refreshNeedProvider: 'Add the provider first',
 		},
 		accountPage: {
+			overviewTab: 'Overview',
+			inviteTab: 'Invite rewards',
+			quickSection: 'Quick links',
 			invite: 'Invite friends',
 			inviteSub: 'Earn bonus credit when friends qualify',
 			devices: 'Devices',

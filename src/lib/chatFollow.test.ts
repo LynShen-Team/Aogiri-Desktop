@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { ReaderInput, followAfterScroll, followTop, shortOfEnd } from './chatFollow';
+import { BOTTOM_EPSILON, ReaderInput, ScrollOwner, followAfterScroll, followTop, shortOfEnd } from './chatFollow';
 
 /** A scroller 500 px high over `height` px of content, scrolled to `scrollTop`,
  *  whose latest user message starts `userAt` px into the content. */
@@ -135,5 +135,68 @@ describe('ReaderInput', () => {
 		input.key({ key: 'ArrowDown', target: el('DIV', { inside: false }) });
 		input.key({ key: ' ', target: el('BUTTON', { pressable: true }) });
 		expect(input.active).toBe(false);
+	});
+});
+
+describe('ScrollOwner', () => {
+	const view = (scrollHeight: number, clientHeight = 500) => ({ scrollHeight, clientHeight });
+
+	it('classifies programmatic pins and layout adjustments without losing follow or hijacking user mode', () => {
+		const owner = new ScrollOwner();
+		expect(owner.following).toBe(true);
+
+		// Programmatic pin while following stays in follow mode.
+		owner.beginProgrammatic(1500, view(2000));
+		expect(owner.onScroll(view(2000), 1500, false)).toEqual({
+			cause: 'programmatic',
+			mode: 'follow',
+			repin: false
+		});
+
+		// User scrolls up -> immediately detaches to 'user' mode.
+		owner.onUserScrollUp(true);
+		expect(owner.following).toBe(false);
+
+		// Virtualizer layout compensation (scrollTop increases by +120px) NEVER hijacks back to follow!
+		owner.beginLayoutAdjustment(1495, view(2000));
+		expect(owner.onScroll(view(2000), 1495, false)).toEqual({
+			cause: 'layout',
+			mode: 'user',
+			repin: false
+		});
+		expect(owner.following).toBe(false);
+
+		// Content grows while streaming -> still owned by user, no hijack.
+		expect(owner.onScroll(view(2400), 1495, false)).toEqual({
+			cause: 'layout',
+			mode: 'user',
+			repin: false
+		});
+		expect(owner.following).toBe(false);
+	});
+
+	it('re-engages follow only when user scrolls downward into BOTTOM_EPSILON or explicitly calls followNow', () => {
+		const owner = new ScrollOwner();
+		owner.beginProgrammatic(1500, view(2000));
+		owner.onScroll(view(2000), 1500, false);
+
+		owner.onUserScrollUp(true);
+		expect(owner.onScroll(view(2000), 1100, true)).toMatchObject({ mode: 'user' });
+
+		// Scrolling down, still above bottom epsilon -> stays in user mode.
+		expect(owner.onScroll(view(2000), 1500 - BOTTOM_EPSILON - 10, true)).toMatchObject({ mode: 'user' });
+
+		// Scrolling down into bottom epsilon -> returns to follow mode.
+		expect(owner.onScroll(view(2000), 1500 - BOTTOM_EPSILON + 4, true)).toEqual({
+			cause: 'user',
+			mode: 'follow',
+			repin: false
+		});
+
+		// Sending a new message / clicking jump button re-engages follow deterministically.
+		owner.detachForNavigation();
+		expect(owner.following).toBe(false);
+		owner.followNow();
+		expect(owner.following).toBe(true);
 	});
 });

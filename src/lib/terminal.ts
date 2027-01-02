@@ -82,7 +82,13 @@ export function useTerminalInput(term: Terminal): () => void {
 export function useWebgl(term: Terminal): void {
 	try {
 		const webgl = new WebglAddon();
-		webgl.onContextLoss(() => webgl.dispose());
+		webgl.onContextLoss(() => {
+			try {
+				webgl.dispose();
+			} catch {
+				/* ignore */
+			}
+		});
 		term.loadAddon(webgl);
 	} catch (e) {
 		console.warn('terminal: WebGL renderer unavailable, using DOM', e);

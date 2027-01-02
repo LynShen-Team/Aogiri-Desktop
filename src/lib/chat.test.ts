@@ -1378,7 +1378,7 @@ describe('gateway session costs', () => {
 	});
 });
 
-import { boundedOutput } from './chat.svelte';
+import { boundedOutput, getInlineImage, recordedTurn } from './chat.svelte';
 describe('boundedOutput', () => {
 	it('keeps a short output, cuts a long one to its head and tail', () => {
 		expect(boundedOutput('ok')).toBe('ok');
@@ -1389,28 +1389,48 @@ describe('boundedOutput', () => {
 		expect(out.endsWith('zzz')).toBe(true);
 		expect(out).toContain('characters not shown');
 	});
-	it('keeps JSON parseable and an image whole', () => {
+	it('keeps JSON parseable and strips base64 from ALL tool outputs while preserving metadata', () => {
 		const json = JSON.stringify({ stdout: 'x'.repeat(200_000), exit_code: 0 });
 		const out = JSON.parse(boundedOutput(json));
 		expect(out.exit_code).toBe(0);
 		expect(out.stdout.length).toBeLessThan(40_000);
-		const image = JSON.stringify({ kind: 'image', base64: 'A'.repeat(300_000) });
-		expect(JSON.parse(boundedOutput(image)).base64.length).toBe(300_000);
+
+		// Pathless inline raster image: base64 is stripped from reactive output and stashed in bounded LRU.
+		const inline = JSON.stringify({ kind: 'image', mime: 'image/png', width: 64, height: 64, base64: 'AAAA' });
+		const parsedInline = JSON.parse(boundedOutput(inline, 'mcp_screenshot'));
+		expect(parsedInline.base64).toBeUndefined();
+		expect(parsedInline).toMatchObject({ kind: 'image', mime: 'image/png', width: 64, height: 64 });
+		expect(typeof parsedInline.image_ref).toBe('string');
+		expect(getInlineImage(parsedInline.image_ref)).toBe('data:image/png;base64,AAAA');
 	});
-	it("keeps no pixels of an image a read returns: its card shows the file's name", () => {
-		const shot = JSON.stringify({ path: '/p/shot.png', kind: 'image', mime: 'image/png', bytes: 3, base64: 'A'.repeat(300_000) });
-		expect(JSON.parse(boundedOutput(shot, 'read'))).toEqual({ path: '/p/shot.png', kind: 'image', mime: 'image/png', bytes: 3 });
-		// The same in a live call, a replay and a reopened card.
+	it('strips base64 from read, view_image, generate_image, and nested tool outputs', () => {
+		const shot = JSON.stringify({ path: '/p/shot.png', kind: 'image', mime: 'image/png', width: 100, height: 80, bytes: 3, base64: 'A'.repeat(300_000) });
+		expect(JSON.parse(boundedOutput(shot, 'read'))).toEqual({ path: '/p/shot.png', kind: 'image', mime: 'image/png', width: 100, height: 80, bytes: 3 });
+		// Non-read disk-backed image tools also strip base64 (cards render from path/paths).
+		expect(JSON.parse(boundedOutput(shot, 'view_image'))).toEqual({ path: '/p/shot.png', kind: 'image', mime: 'image/png', width: 100, height: 80, bytes: 3 });
+		const gen = JSON.stringify({ paths: ['/p/gen.png'], mime: 'image/png', base64: 'B'.repeat(300_000), nested: [{ base64: 'C'.repeat(50_000), ok: true }] });
+		expect(JSON.parse(boundedOutput(gen, 'generate_image'))).toEqual({ paths: ['/p/gen.png'], mime: 'image/png', nested: [{ ok: true }] });
+		// The same in a live call and a replay.
 		const c = new ChatState();
 		c.handle({ type: 'tool_start', call_id: 'r1', name: 'read' } as never);
 		c.handle({ type: 'tool_output', call_id: 'r1', name: 'read', output: shot } as never);
 		c.handle({ type: 'transcript', items: [{ role: 'tool', name: 'read', output: shot }] } as never);
 		const tool = c.messages.find((m) => m.kind === 'tool');
 		expect(tool?.kind === 'tool' && JSON.parse(tool.output).base64).toBeUndefined();
-		// Other tools' images, and a read of text, stay as they are.
-		expect(JSON.parse(boundedOutput(shot, 'view_image')).base64.length).toBe(300_000);
+		// Text mentioning "base64" inside content is untouched.
 		const text = JSON.stringify({ path: 'a.md', kind: 'text', content: 'say "base64"' });
 		expect(boundedOutput(text, 'read')).toBe(text);
+	});
+	it('parses cached_input_tokens into TurnStats on replay and live usage', () => {
+		const rec = recordedTurn({ role: 'turn_stats', model: 'gpt-5', elapsed_ms: 1200, input_tokens: 10_000, output_tokens: 500, cached_input_tokens: 8_000 });
+		expect(rec?.cachedInTokens).toBe(8_000);
+		const c = new ChatState();
+		c.handle({ type: 'connecting' });
+		c.handle({ type: 'assistant_delta', delta: 'hello' });
+		c.handle({ type: 'usage', input_tokens: 2000, output_tokens: 100, cached_input_tokens: 1500 });
+		c.handle({ type: 'status', message: 'ready' });
+		const reply = c.messages.find((m) => m.kind === 'assistant');
+		expect(reply?.kind === 'assistant' && reply.turn?.cachedInTokens).toBe(1500);
 	});
 });
 

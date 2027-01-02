@@ -1915,6 +1915,7 @@ export class SessionStore {
 		if (!s || s.surface === 'tui' || s.chat.switching || !canHandOffToTui(s.backendId, s.acpAgent, engineHas('acp_presets'))) return;
 		if (!isValidResumeSessionId(s.chat.sessionId) || !(s.chat.resumable || s.restored)) return;
 		if (!daemon.sessionOf(id)) return;
+		if (!(s.chat.inTerminal && s.chat.terminal)) s.chat.terminal = '';
 		s.surface = 'tui';
 	}
 
@@ -1944,6 +1945,8 @@ export class SessionStore {
 		const s = this.allSessions.find((x) => x.id === id);
 		if (!s || s.surface !== 'tui') return;
 		s.surface = 'gui';
+		s.chat.inTerminal = false;
+		s.chat.terminal = '';
 		s.chat.switching = false;
 		s.chat.keepNextTranscript = false;
 	}

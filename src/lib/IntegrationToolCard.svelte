@@ -1,12 +1,12 @@
 <script lang="ts">
 	import CaretRightIcon from 'phosphor-svelte/lib/CaretRightIcon';
-	import CircleNotchIcon from 'phosphor-svelte/lib/CircleNotchIcon';
 	import CodeIcon from 'phosphor-svelte/lib/CodeIcon';
 	import { untrack } from 'svelte';
 	import Collapse from '$lib/ui/Collapse.svelte';
 	import RunLight from '$lib/ui/RunLight.svelte';
 	import ToolTime from '$lib/ToolTime.svelte';
 	import UserImage from '$lib/UserImage.svelte';
+	import { getInlineImage } from '$lib/inlineImages';
 	import { t } from '$lib/i18n';
 	import { parseToolOutput, toolIntegration, type ToolIntegration } from '$lib/toolSummary';
 
@@ -57,8 +57,12 @@
 	const revisedPrompt = $derived(s(parsed?.revised_prompt));
 
 	const paths = $derived.by(() => {
-		if (!Array.isArray(parsed?.paths)) return [] as string[];
-		return parsed.paths.filter((p): p is string => typeof p === 'string' && !!p);
+		if (Array.isArray(parsed?.paths)) {
+			const list = parsed.paths.filter((p): p is string => typeof p === 'string' && !!p);
+			if (list.length) return list;
+		}
+		if (s(parsed?.kind) === 'image' && typeof parsed?.path === 'string' && parsed.path) return [parsed.path];
+		return [] as string[];
 	});
 
 	function resolveWorkspacePath(relOrAbs: string): string {
@@ -71,7 +75,9 @@
 
 	const IMG_MIME_WHITELIST = new Set(['image/png', 'image/jpeg', 'image/gif', 'image/webp']);
 	const inlineImageSrc = $derived.by(() => {
-		if (!parsed || s(parsed.kind) !== 'image' || typeof parsed.base64 !== 'string') return null;
+		if (!parsed || s(parsed.kind) !== 'image') return null;
+		if (typeof parsed.image_ref === 'string' && parsed.image_ref) return getInlineImage(parsed.image_ref);
+		if (typeof parsed.base64 !== 'string') return null;
 		const mime = s(parsed.mime) || 'image/png';
 		const b64 = s(parsed.base64);
 		if (!IMG_MIME_WHITELIST.has(mime.toLowerCase())) return null;
@@ -158,9 +164,7 @@
 						{#if running}<RunLight />{/if}
 					</span>
 					<ToolTime spans={[{ startedAt, endedAt, running }]} />
-					{#if running}
-						<CircleNotchIcon size={12} class="spin" />
-					{:else if hasBody}
+					{#if !running && hasBody}
 						<span class="ig-chev" class:open={callOpen}><CaretRightIcon size={13} /></span>
 					{/if}
 				</button>

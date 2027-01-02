@@ -61,6 +61,12 @@
 	import { streamText } from '$lib/streamText';
 	import type { PlainSource } from '$lib/streamPlain';
 	import { hasText, liveRead } from '$lib/liveText';
+	import {
+		OVERSCAN_ROWS,
+		computeVirtualWindow,
+		reasoningPreviewLine,
+		splitConversationTimelineLiveTail
+	} from '$lib/timelineSplit';
 
 	let {
 		messages,
@@ -113,6 +119,7 @@
 		onSchedule,
 		onDeclineSchedule,
 		scheduleState,
+		onLayoutScroll,
 		mark = $bindable(-1)
 	}: {
 		messages: Msg[];
@@ -223,16 +230,19 @@
 		onDeclineSchedule?: (proposal: Proposal) => void;
 		/** Whether a task was created from proposal `id`, or it was set aside. */
 		scheduleState?: (id: string) => 'created' | 'declined' | null;
+		/** Notifies the host scroll owner before a layout-compensation scrollTop write. */
+		onLayoutScroll?: (nextTop: number) => void;
 	} = $props();
 
-	// ── Virtual list (dynamic-height windowing) ─────────────────────────────
+	// ── Virtual list (dynamic-height windowing + live-tail separation) ──────
 	// Only long histories are windowed; short conversations render in full so the
-	// streaming/auto-scroll path is completely untouched. Heights are measured per
-	// message (cached by object identity) with an estimate for not-yet-seen rows.
+	// streaming/auto-scroll path is completely untouched. When virtualizing during
+	// an active turn, the trailing live turn is split out into normal DOM flow
+	// after the virtualized frozen history so streaming deltas never trigger
+	// virtualizer offset recomputes or history re-renders.
 	const VIRTUAL_MIN = 40; // messages before windowing engages
 	const EST_ROW = 120; // px estimate for an unmeasured row of no known kind
 	const GAP = 16; // px, matches .list gap
-	const OVERSCAN = 800; // px rendered beyond the viewport on each side
 
 	// Weak: a replaced transcript's messages are not kept alive by their heights.
 	const heights = new WeakMap<Msg, number>();
@@ -280,12 +290,31 @@
 	// conversation, for rows dropped a moment later.
 	const virtual = $derived(scroller !== undefined && messages.length >= VIRTUAL_MIN);
 
-	// Cumulative top offset of each row (offsets[i] = top of row i, offsets[n] = end).
+	// Active streaming message (assistant or reasoning).
+	const active = $derived<Msg | null>(streamingMsg ?? streamingReasoning);
+
+	// Separate trailing active turn from virtualized frozen history (ZCode pattern).
+	const timelineSplit = $derived.by(() =>
+		splitConversationTimelineLiveTail({
+			messages,
+			virtual,
+			busy,
+			active,
+			toolGroupHeadIndex: (idx) => {
+				const head = toolGroups.headOf.get(messages[idx]!);
+				return head ? messages.indexOf(head) : undefined;
+			}
+		})
+	);
+	const frozenCount = $derived(timelineSplit.frozenCount);
+
+	// Cumulative top offset of each frozen row (offsets[i] = top of row i, offsets[frozenCount] = end).
 	const offsets = $derived.by(() => {
 		measureVersion; // recompute when a measurement lands
-		const offs = new Array(messages.length + 1);
+		const n = frozenCount;
+		const offs = new Array(n + 1);
 		offs[0] = 0;
-		for (let i = 0; i < messages.length; i++) {
+		for (let i = 0; i < n; i++) {
 			const m = messages[i];
 			// Unshown placeholders occupy no row (and no gap).
 			const h = shown(m) ? (heights.get(m) ?? estimate(m)) + GAP : 0;
@@ -293,7 +322,7 @@
 		}
 		return offs;
 	});
-	const totalH = $derived(offsets[messages.length] ?? 0);
+	const totalH = $derived(offsets[frozenCount] ?? 0);
 
 	/** An unmeasured row's height by its kind and length, so the window a
 	 *  conversation opens with holds about a view of it: a folded turn or a
@@ -318,72 +347,82 @@
 		}
 	}
 
-	// [first, last] inclusive window of rows to render.
+	// [first, last] inclusive window of frozen rows to render with lean row-based overscan.
 	const range = $derived.by(() => {
-		if (!virtual) return { first: 0, last: messages.length - 1 };
-		// No viewport read yet: the end (where a conversation opens), a
-		// window's height of it and the overscan.
-		if (!scroller || !placed) {
-			const end = offsets[messages.length]!;
-			const need = (typeof window === 'undefined' ? 800 : window.innerHeight) + OVERSCAN;
-			let first = messages.length - 1;
-			while (first > 0 && end - offsets[first]! < need) first--;
-			return { first, last: messages.length - 1 };
-		}
-		const top = scrollTop - OVERSCAN;
-		const bottom = scrollTop + viewH + OVERSCAN;
-		let first = 0;
-		while (first < messages.length && offsets[first + 1] < top) first++;
-		let last = first;
-		while (last < messages.length - 1 && offsets[last] < bottom) last++;
-		return { first, last };
+		if (!virtual) return { first: 0, last: frozenCount - 1 };
+		const vh = placed && scroller ? viewH : typeof window === 'undefined' ? 800 : window.innerHeight;
+		return computeVirtualWindow(offsets, frozenCount, scrollTop, vh, placed && !!scroller, OVERSCAN_ROWS);
 	});
-	const windowRows = $derived(messages.slice(range.first, range.last + 1));
+	const windowRows = $derived(range.last >= range.first ? messages.slice(range.first, range.last + 1) : []);
+	const liveRows = $derived(frozenCount < messages.length ? messages.slice(frozenCount) : []);
 	// The rows windowed out are spacers, elements before and after the rows
 	// (padding on the list would do the same): the browser anchors the view
 	// to a row as a spacer changes height (scroll anchoring); it does not as
 	// the list's padding changes, and rows measured above the view as the
 	// reader scrolls up then moved the text under them.
-	const padTop = $derived(virtual ? Math.max(0, offsets[range.first]! - GAP) : 0);
-	const padBottom = $derived(virtual ? Math.max(0, totalH - offsets[range.last + 1]! - GAP) : 0);
+	const padTop = $derived(virtual && range.last >= range.first ? Math.max(0, offsets[range.first]! - GAP) : 0);
+	const padBottom = $derived(virtual && range.last >= range.first ? Math.max(0, totalH - offsets[range.last + 1]! - GAP) : 0);
 
-	// Measure the rendered rows and cache their heights, coalescing recomputes
-	// into one rAF. One observer for all rows: it reports a row once it is laid
-	// out (reading its height as it mounts forced a layout per row), and again
-	// when its size changes.
-	const rowMsg = new WeakMap<Element, Msg>();
+	// Measure the rendered frozen rows and cache their heights, coalescing
+	// recomputes into one rAF. Live-tail rows stay outside this observer so
+	// streaming height growth never recalculates frozen history offsets.
+	// When a frozen row strictly above the viewport changes height while the
+	// user is scrolled up (!atEnd), compensate scrollTop by the height delta
+	// and notify `onLayoutScroll` so ScrollOwner treats it as a layout shift.
+	const rowMeta = new WeakMap<Element, { msg: Msg; index: number }>();
 	const rowSizes =
 		typeof ResizeObserver === 'undefined'
 			? null
 			: new ResizeObserver((entries) => {
+					let scrollDelta = 0;
+					let changed = false;
+					const el = scroller;
+					const curScrollTop = el ? el.scrollTop : scrollTop;
+					const canAdjust = placed && !!el && !atEnd;
 					for (const e of entries) {
-						const msg = rowMsg.get(e.target);
+						const meta = rowMeta.get(e.target);
 						const h = (e.target as HTMLElement).offsetHeight;
-						if (!msg || h <= 0 || heights.get(msg) === h) continue;
-						heights.set(msg, h);
-						if (!raf)
-							raf = requestAnimationFrame(() => {
-								raf = 0;
-								measureVersion++;
-							});
+						if (!meta || h <= 0 || heights.get(meta.msg) === h) continue;
+						const prevH = heights.get(meta.msg) ?? estimate(meta.msg);
+						const delta = h - prevH;
+						if (canAdjust && delta !== 0 && meta.index < frozenCount) {
+							const rowBottom = listTop + (offsets[meta.index + 1] ?? 0);
+							if (rowBottom <= curScrollTop) scrollDelta += delta;
+						}
+						heights.set(meta.msg, h);
+						changed = true;
+					}
+					if (scrollDelta !== 0 && el && !atEnd) {
+						const nextTop = el.scrollTop + scrollDelta;
+						onLayoutScroll?.(nextTop);
+						el.scrollTop = nextTop;
+						scrollTop = el.scrollTop;
+					}
+					if (changed && !raf) {
+						raf = requestAnimationFrame(() => {
+							raf = 0;
+							measureVersion++;
+						});
 					}
 				});
 	onDestroy(() => {
 		rowSizes?.disconnect();
 		cancelAnimationFrame(raf);
 	});
-	function measure(node: HTMLElement, msg: Msg) {
-		rowMsg.set(node, msg);
+	function measure(node: HTMLElement, param: { msg: Msg; index: number }) {
+		rowMeta.set(node, param);
 		rowSizes?.observe(node);
 		return {
-			update(next: Msg) {
-				if (rowMsg.get(node) === next) return;
-				rowMsg.set(node, next);
+			update(next: { msg: Msg; index: number }) {
+				const prev = rowMeta.get(node);
+				rowMeta.set(node, next);
+				if (prev?.msg === next.msg) return;
 				// Observed anew, it is reported (measured) again.
 				rowSizes?.unobserve(node);
 				rowSizes?.observe(node);
 			},
 			destroy() {
+				rowMeta.delete(node);
 				rowSizes?.unobserve(node);
 			}
 		};
@@ -398,7 +437,7 @@
 		if (fold) untrack(() => openFolds.add(fold.key));
 		const head = toolGroups.headOf.get(messages[findActive]!);
 		if (head) untrack(() => openGroups.add(head));
-		if (virtual && scroller) {
+		if (virtual && scroller && findActive < frozenCount) {
 			scroller.scrollTo({ top: Math.max(0, offsets[findActive] - viewH / 2), behavior: 'smooth' });
 		} else {
 			rowEls[findActive]?.scrollIntoView({ block: 'center', behavior: 'smooth' });
@@ -416,7 +455,7 @@
 		}
 		const line = scrollTop + viewH / 3 - listTop;
 		let n = 0;
-		while (n + 1 < rows.length && offsets[rows[n + 1]!]! <= line) n++;
+		while (n + 1 < rows.length && (offsets[rows[n + 1]!] ?? totalH) <= line) n++;
 		mark = rows.length ? n : -1;
 	});
 
@@ -435,7 +474,7 @@
 		if (alignRow('smooth')) return;
 		// Windowed out: go to its estimated offset, which renders it, then align
 		// on the real row once it has been measured.
-		el.scrollTo({ top: listTop + offsets[i]! - 16 });
+		el.scrollTo({ top: listTop + (offsets[i] ?? totalH) - 16 });
 		requestAnimationFrame(() => requestAnimationFrame(() => alignRow('auto')));
 	}
 
@@ -517,63 +556,28 @@
 		(sendingShown && (phase === 'connecting' || phase === 'waiting')) || (phase === 'compacting' && compactionCard) ? null : phase
 	);
 
-	// Smoothing buffer: SSE deltas arrive in big bursts every few seconds, which
-	// reads as jerky chunk-by-chunk output. Reveal the received text at an adaptive
-	// pace so it flows continuously. `shown` chases the active message's length with
-	// a proportional controller (speed grows with backlog, floored so it never
-	// stalls while content is pending), integrated over real time.
-	const REVEAL_TAU = 0.5; // s — backlog time constant (higher = smoother, more lag)
-	const MIN_CPS = 60; // chars/s floor while streaming
-	let shownChars = $state(0);
-	let smoothing: Msg | null = null;
-	const active = $derived<Msg | null>(streamingMsg ?? streamingReasoning);
+	// Direct zero-timer streaming text: deltas render immediately without a 60fps
+	// rAF text-mutation loop, while pure CSS `@starting-style` handles smooth
+	// opacity reveal on newly appended streaming chunks with zero layout shift.
 	const textOf = (m: Msg | null) => (m && 'text' in m ? m.text : '');
 
 	$effect(() => {
-		if (!active) {
-			shownChars = 0;
-			smoothing = null;
-			reply = null;
-			return;
-		}
-		let raf = 0;
-		let last = performance.now();
-		const tick = (now: number) => {
-			const cur = streamingMsg ?? streamingReasoning;
-			if (!cur) return;
-			if (cur !== smoothing) {
-				smoothing = cur;
-				shownChars = 0;
-				last = now;
-			}
-			const len = textOf(cur).length;
-			const dt = Math.min(0.1, (now - last) / 1000);
-			last = now;
-			const pending = len - shownChars;
-			if (pending > 0) {
-				const cps = Math.max(MIN_CPS, pending / REVEAL_TAU);
-				shownChars = Math.min(len, shownChars + cps * dt);
-			}
-			raf = requestAnimationFrame(tick);
-		};
-		raf = requestAnimationFrame(tick);
-		return () => cancelAnimationFrame(raf);
+		if (!active) reply = null;
 	});
 
-	/** Text to show for a message — the smoothed reveal of the one currently
-	 *  streaming — as a length and a reader for part of it, which reads the
-	 *  streaming message from its deltas (liveText.ts): slicing its text would
-	 *  copy all of it on every delta. */
+	/** Text to show for a message as a length and a reader for part of it, which
+	 *  reads the streaming message from its deltas (liveText.ts): slicing its
+	 *  text would copy all of it on every delta. */
 	function shownText(m: Msg): PlainSource {
 		const text = textOf(m);
-		return { length: m === active ? Math.min(text.length, Math.floor(shownChars)) : text.length, read: liveRead(m, text) };
+		return { length: text.length, read: liveRead(m, text) };
 	}
 
-	/** The end of streaming reasoning as one line: enough to overflow the
-	 *  widest pane, so the line always ends at the newest word. */
+	/** Latest non-empty trimmed single line of streaming reasoning for the
+	 *  in-place single-line preview. */
 	function reasoningTail(m: Msg): string {
 		const { length, read } = shownText(m);
-		return read(Math.max(0, length - 240), length).replace(/\s+/g, ' ').trimStart();
+		return reasoningPreviewLine(read(Math.max(0, length - 400), length));
 	}
 
 	// Incremental streaming markdown: render completed blocks as markdown (each
@@ -883,7 +887,11 @@
 			anchorRow = null;
 			if (!a || !scroller || !a.el.isConnected) return;
 			const drift = a.el.getBoundingClientRect().top - a.top;
-			if (Math.abs(drift) >= 1) scroller.scrollTop += drift;
+			if (Math.abs(drift) >= 1) {
+				const nextTop = scroller.scrollTop + drift;
+				onLayoutScroll?.(nextTop);
+				scroller.scrollTop = nextTop;
+			}
 		});
 	});
 
@@ -907,22 +915,49 @@
 	{#each windowRows as m, k (m)}
 		{@const i = range.first + k}
 		{#if shown(m)}
-			{@const fold = folds.head.get(m)}
-			<div class="mwrap" class:animate={!virtual} class:turn={m.kind === 'user' && i > 0} class:hit={i === findActive} bind:this={rowEls[i]} use:measure={m}>
-				{#if fold}
-					{@const open = openFolds.has(fold.key)}
-					<!-- A finished turn's work in one line: its time and the files it changed. -->
-					<button class="fold" class:open onclick={() => (open ? openFolds.delete(fold.key) : openFolds.add(fold.key))} aria-expanded={open}>
-						<span>{foldWords(fold)}</span>
-						{#if fold.files}<span class="fold-files">{t('chat.fold.files', { n: fold.files })}<span class="mono add">+{fold.added}</span><span class="mono del">−{fold.removed}</span></span>{/if}
-						<span class="rchev"><CaretRightIcon size={13} /></span>
-					</button>
+			<div class="mwrap" class:animate={!virtual} class:turn={m.kind === 'user' && i > 0} class:hit={i === findActive} bind:this={rowEls[i]} use:measure={{ msg: m, index: i }}>
+				{@render messageRowBody(m, i)}
+			</div>
+		{/if}
+	{/each}
+	{#if padBottom > 0}<div class="spacer" style:height="{padBottom}px"></div>{/if}
+	{#if liveRows.length > 0}
+		<div class="live-tail">
+			{#each liveRows as m, k (m)}
+				{@const i = frozenCount + k}
+				{#if shown(m)}
+					<div class="mwrap" class:turn={m.kind === 'user' && i > 0} class:hit={i === findActive} bind:this={rowEls[i]}>
+						{@render messageRowBody(m, i)}
+					</div>
 				{/if}
-				{#if fold && !openFolds.has(fold.key)}
-					<!-- Folded: the line is the whole row. -->
-				{:else if toolGroups.members.has(m)}
-					{@render toolRun(m, toolGroups.members.get(m)!)}
-				{:else if m.kind === 'user'}
+			{/each}
+		</div>
+	{/if}
+	{#if retry}
+		<RetryNotice {retry} {backend} />
+	{:else if autoRetry}
+		<RetryNotice retry={autoRetry} {backend} onNow={onAutoRetryNow} onCancel={onAutoRetryCancel} />
+	{:else}
+		<Indicator phase={shownPhase} tokens={compactionTokens} {call} {messages} {turnSince} {waiting} onDetails={revealCall} />
+	{/if}
+</div>
+
+{#snippet messageRowBody(m: Msg, i: number)}
+	{@const fold = folds.head.get(m)}
+	{#if fold}
+		{@const open = openFolds.has(fold.key)}
+		<!-- A finished turn's work in one line: its time and the files it changed. -->
+		<button class="fold" class:open onclick={() => (open ? openFolds.delete(fold.key) : openFolds.add(fold.key))} aria-expanded={open}>
+			<span>{foldWords(fold)}</span>
+			{#if fold.files}<span class="fold-files">{t('chat.fold.files', { n: fold.files })}<span class="mono add">+{fold.added}</span><span class="mono del">−{fold.removed}</span></span>{/if}
+			<span class="rchev"><CaretRightIcon size={13} /></span>
+		</button>
+	{/if}
+	{#if fold && !openFolds.has(fold.key)}
+		<!-- Folded: the line is the whole row. -->
+	{:else if toolGroups.members.has(m)}
+		{@render toolRun(m, toolGroups.members.get(m)!)}
+	{:else if m.kind === 'user'}
 			{@const delivery = parseDelivery(m.text)}
 			{@const drop = userOrdinal.size - (userOrdinal.get(m) ?? 0)}
 			{#if delivery}
@@ -964,10 +999,10 @@
 		{:else if m.kind === 'assistant'}
 			{@const r = m === streamingMsg ? streamingReply(m) : null}
 			{@const blocks = r ? r.blocks : replyBlocks(m)}
-			<div class="answer" use:contextItems={() => turnMenu(i)}>
+			<div class="answer" class:streaming={!!r} use:contextItems={() => turnMenu(i)}>
 				<!-- The same keyed chunks while it streams and once it has
 				     finished: only the tail renders anew at its end. -->
-				{#each blocks as block, b (block.key)}<Markdown text={block.text} more={!!r || b < blocks.length - 1} onFile={(href) => onFile?.(href, m.text)} />{/each}
+				{#each blocks as block, b (block.key)}<div class="md-chunk" class:live-chunk={!!r}><Markdown text={block.text} more={!!r || b < blocks.length - 1} onFile={(href) => onFile?.(href, m.text)} /></div>{/each}
 				{#if r}
 					<div class="stream" use:streamText={{ text: r.tail, from: r.split }}></div>
 				{:else}
@@ -1066,20 +1101,9 @@
 				onCancelWait={onCancelPlanWait}
 				onDismiss={onDismiss ? () => onDismiss(m) : undefined}
 			/>
-				{/if}
-				{#if summaries.has(m)}{@render summaryOf(summaries.get(m)!)}{/if}
-			</div>
-		{/if}
-	{/each}
-	{#if padBottom > 0}<div class="spacer" style:height="{padBottom}px"></div>{/if}
-	{#if retry}
-		<RetryNotice {retry} {backend} />
-	{:else if autoRetry}
-		<RetryNotice retry={autoRetry} {backend} onNow={onAutoRetryNow} onCancel={onAutoRetryCancel} />
-	{:else}
-		<Indicator phase={shownPhase} tokens={compactionTokens} {call} {messages} {turnSince} {waiting} onDetails={revealCall} />
 	{/if}
-</div>
+	{#if summaries.has(m)}{@render summaryOf(summaries.get(m)!)}{/if}
+{/snippet}
 {#if cite}
 	{@const below = cite.top < 60}
 	<!-- mousedown would clear the selection before the click lands. -->
@@ -1110,26 +1134,28 @@
 <!-- A thinking block: its head line (how long it thought), its latest words
      while it streams, its text opened. -->
 {#snippet reasoningRow(m: Extract<Msg, { kind: 'reasoning' }>)}
-	<div class="reason" class:open={!m.collapsed}>
+	{@const liveReason = m === streamingReasoning}
+	{@const tail = liveReason && m.collapsed ? reasoningTail(m) : ''}
+	<div class="reason" class:open={!m.collapsed} class:live={liveReason}>
 		<div class="reason-row">
-		<button class="reason-head" onclick={() => (m.collapsed = !m.collapsed)}>
-			<span>
+		<button class="reason-head" onclick={() => (m.collapsed = !m.collapsed)} aria-expanded={!m.collapsed}>
+			<span class="reason-lbl">
 				{#if m.durationMs !== undefined}
 					{t('chat.reasoningFor', { t: fmtDur(Math.max(1000, m.durationMs)) })}
-				{:else if m === streamingReasoning && m.startedAt !== undefined}
+				{:else if liveReason && m.startedAt !== undefined}
 					{t('chat.reasoningNow')} <CallTimer since={m.startedAt} />
 				{:else}
 					{t('chat.reasoning')}
 				{/if}
 				{#if m.interrupted}<span class="cut" title={t('chat.interruptedTitle')}>{t('chat.interrupted')}</span>{/if}
+				{#if liveReason}<RunLight />{/if}
 			</span>
 			<span class="rchev"><CaretRightIcon size={13} /></span>
 		</button>
-		{#if m.collapsed && m === streamingReasoning}
-			<!-- Folded while it streams: its latest words in one line,
-			     the earliest sliding out to the left. -->
-			<button class="reason-line" onclick={() => (m.collapsed = false)} aria-label={t('chat.reasoningExpand')}
-				><span>{reasoningTail(m)}</span></button
+		{#if m.collapsed && liveReason && tail}
+			<!-- Single-line in-place live preview while streaming; click to expand. -->
+			<button class="reason-line" onclick={() => (m.collapsed = false)} aria-label={t('chat.reasoningExpand')} title={tail}
+				><span>{tail}</span></button
 			>
 		{/if}
 		</div>
@@ -1233,6 +1259,12 @@
 	   collapses tool cards into stray horizontal lines under content pressure. */
 	.list > :global(*) {
 		flex-shrink: 0;
+	}
+	/* Live tail sits in normal flow after the virtualized frozen history. */
+	.live-tail {
+		display: flex;
+		flex-direction: column;
+		gap: 16px;
 	}
 	/* The rows windowed out (see padTop): never the view's scroll anchor. */
 	.spacer {
@@ -1488,6 +1520,31 @@
 		word-break: break-word;
 		line-height: 24px;
 	}
+	/* Pure CSS @starting-style zero-layout-shift reveal for newly appended
+	   streaming blocks & live tail; completed/historical messages stay static. */
+	.md-chunk.live-chunk,
+	.answer.streaming .stream {
+		opacity: 1;
+		transition: opacity 240ms ease-out;
+	}
+	@starting-style {
+		.md-chunk.live-chunk,
+		.answer.streaming .stream {
+			opacity: 0;
+		}
+	}
+	@media (prefers-reduced-motion: reduce) {
+		.md-chunk.live-chunk,
+		.answer.streaming .stream {
+			transition: none;
+		}
+		@starting-style {
+			.md-chunk.live-chunk,
+			.answer.streaming .stream {
+				opacity: 1;
+			}
+		}
+	}
 	/* A reply reads as one document: a drag selects across its Markdown
 	   blocks, the tail still streaming and the replies around it, and the
 	   user's message likewise; buttons and stats stay out of the selection. */
@@ -1668,9 +1725,14 @@
 		font-size: var(--fs-xs);
 		line-height: 16px;
 		cursor: pointer;
-	}
-	.reason-head {
 		transition: color var(--t-fast) var(--ease-out);
+	}
+	.reason-lbl {
+		position: relative;
+		display: inline-flex;
+		align-items: center;
+		gap: 4px;
+		overflow: hidden;
 	}
 	.reason-head:hover {
 		color: var(--text);
@@ -1819,13 +1881,13 @@
 		gap: 4px;
 		margin: 4px 0 0 20px;
 	}
-	/* One line, anchored at its end: overflowing text leaves on the left,
-	   where it fades out. */
+	/* Sleek single-line in-place preview for streaming reasoning with subtle
+	   horizontal fade mask so long thoughts never flood the viewport. */
 	.reason-line {
 		flex: 1;
 		min-width: 0;
 		display: flex;
-		justify-content: flex-end;
+		justify-content: flex-start;
 		overflow: hidden;
 		padding: 2px 0;
 		border: none;
@@ -1837,8 +1899,8 @@
 		white-space: nowrap;
 		text-align: left;
 		cursor: pointer;
-		-webkit-mask-image: linear-gradient(to right, transparent, #000 56px);
-		mask-image: linear-gradient(to right, transparent, #000 56px);
+		-webkit-mask-image: linear-gradient(to right, #000 0%, #000 calc(100% - 36px), transparent 100%);
+		mask-image: linear-gradient(to right, #000 0%, #000 calc(100% - 36px), transparent 100%);
 		animation: reason-line-in var(--t-med) var(--ease-out);
 	}
 	.reason-line > span {

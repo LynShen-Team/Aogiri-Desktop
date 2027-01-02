@@ -26,6 +26,7 @@
 </script>
 
 <script lang="ts">
+	import { overBrowser } from '$lib/browser.svelte';
 	import CheckIcon from 'phosphor-svelte/lib/CheckIcon';
 	import { trayNav, uniqueRows, type TrayTab } from './tray';
 
@@ -89,7 +90,7 @@
 	}
 </script>
 
-<div class="tray">
+<div use:overBrowser class="tray">
 	{#if heading || meta}
 		<div class="tray-head">
 			{#if heading}<span class="heading">{heading}</span>{/if}

@@ -34,12 +34,16 @@
 	onMount(() => {
 		let disposed = false;
 		(async () => {
-			term = new Terminal({ ...terminalLook(), cursorBlink: true, allowProposedApi: true });
+			term = new Terminal({ ...terminalLook(), cursorBlink: true, allowProposedApi: true, scrollback: 3000 });
 			fit = new FitAddon();
 			term.loadAddon(fit);
 			if (host) term.open(host);
 			cleanups.push(useTerminalInput(term));
-			useWebgl(term);
+			try {
+				useWebgl(term);
+			} catch (e) {
+				console.warn('terminal: WebGL renderer unavailable, using DOM', e);
+			}
 			fit.fit();
 
 			const unOut = await listen<{ id: string; data: string }>('pty-output', (e) => {

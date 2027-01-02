@@ -61,10 +61,27 @@
 	let cleanups: Array<() => void> = [];
 	let disposed = false;
 	let closing = $state(false);
+	let explicitBackToGui = false;
+	let daemonTermExited = false;
 	let launchTask: Promise<void> | undefined;
 
 	function newId() {
 		return `tui-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`;
+	}
+
+	/** Wait one frame when `host` has zero dimensions so initial fit gets real geometry. */
+	async function waitForLayout() {
+		if (!host) return;
+		if (host.clientWidth > 0 && host.clientHeight > 0) return;
+		await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
+	}
+
+	/** Clamped terminal dimensions so an unmeasured host never opens a 0x0 PTY. */
+	function safeSize(): { cols: number; rows: number } {
+		return {
+			cols: Math.max(term?.cols || 80, 20),
+			rows: Math.max(term?.rows || 24, 6)
+		};
 	}
 
 	/** Fit the grid to the panel and tell the process its new size. */
@@ -98,6 +115,7 @@
 			reset: () => term?.reset(),
 			output: (bytes, done) => (term ? term.write(bytes, done) : done()),
 			exit: () => {
+				daemonTermExited = true;
 				exited();
 				// The TUI ended (the user quit it): the conversation is the
 				// GUI's again, its engine already resuming.
@@ -113,8 +131,12 @@
 		if (!term || !session) return;
 		status = 'starting';
 		errMsg = '';
+		daemonTermExited = false;
 		try {
-			fit?.fit();
+			await waitForLayout();
+			if (disposed || closing) return;
+			refit();
+			const { cols, rows } = safeSize();
 			daemonExit = new Promise((resolve) => (exited = resolve));
 			view ??= daemonView();
 			// Already running (another client, or this tab before): viewed.
@@ -122,26 +144,37 @@
 			// one. `force`: the page asked the user before cutting a running
 			// reply or background task short.
 			const known = terminal && engineHas('term_attach') ? terminal : '';
-			await view.attach(
-				known ? { term: known, cols: term.cols, rows: term.rows } : { session, cols: term.cols, rows: term.rows, force: true }
-			);
+			if (known) {
+				try {
+					await view.attach({ term: known, cols, rows });
+				} catch {
+					if (disposed || closing) return;
+					// Stale/dead terminal id: fall back once to starting a fresh TUI
+					// for this session instead of immediately kicking the user out.
+					await view.attach({ session, cols, rows, force: true });
+				}
+			} else {
+				await view.attach({ session, cols, rows, force: true });
+			}
 			// Closed while the TUI was starting: nothing could end it then.
 			if (disposed || closing) {
-				if (disposed) leave();
-				else view.close();
+				if (explicitBackToGui) {
+					view.close();
+					if (disposed) view.dispose();
+				} else if (disposed) {
+					leave();
+				} else {
+					view.close();
+					view.dispose();
+				}
 				return;
 			}
+			if (daemonTermExited) return;
 			status = 'running';
+			refit();
+			term.focus();
 		} catch (e) {
 			if (disposed || closing) return;
-			// The TUI it was to view ended meanwhile: the conversation is the
-			// GUI's again.
-			if (terminal && engineHas('term_attach') && onBackToGui) {
-				closing = true;
-				exited();
-				await Promise.resolve(onBackToGui()).catch(() => {});
-				return;
-			}
 			status = 'error';
 			errMsg = String(e);
 		}
@@ -178,8 +211,18 @@
 		if (disposed || closing) return;
 		try {
 			if (!engineHas('term_attach')) throw new Error('terminal ended with the connection');
-			await view.attach({ term: view.term, cols: term.cols, rows: term.rows });
+			const { cols, rows } = safeSize();
+			await view.attach({ term: view.term, cols, rows });
+			if (disposed || closing) {
+				if (explicitBackToGui) {
+					view.close();
+					view.dispose();
+				}
+				return;
+			}
 			status = 'running';
+			refit();
+			term.focus();
 		} catch {
 			exited();
 			await backToGui();
@@ -193,8 +236,11 @@
 		status = 'starting';
 		errMsg = '';
 		try {
-			fit?.fit();
-			await ptyOpen(launchId, term.cols, term.rows, cwd || undefined, {
+			await waitForLayout();
+			if (disposed || closing || launchId !== id) return;
+			refit();
+			const { cols, rows } = safeSize();
+			await ptyOpen(launchId, cols, rows, cwd || undefined, {
 				command: backend,
 				binOverride: loadBackendSettings().paths[backend]
 			});
@@ -205,6 +251,8 @@
 				return;
 			}
 			status = 'running';
+			refit();
+			term.focus();
 		} catch (e) {
 			if (disposed || closing || launchId !== id) return;
 			const msg = String(e);
@@ -214,8 +262,13 @@
 	}
 
 	function restart() {
-		// A hosted session's TUI ending hands the conversation back instead.
-		if (disposed || closing || session) return;
+		if (disposed || closing) return;
+		if (session) {
+			if (status !== 'error') return;
+			term?.reset();
+			launchTask = launchDaemon();
+			return;
+		}
 		ptyClose(id).catch(() => {});
 		id = newId();
 		term?.reset();
@@ -227,19 +280,30 @@
 	 *  until the current (or still-opening) pty has definitely been reaped. */
 	export async function backToGui() {
 		if (!onBackToGui || closing) return;
+		explicitBackToGui = true;
 		closing = true;
 		if (session) {
 			// Quitting the TUI hands the conversation back: the daemon starts
 			// the engine again once the TUI has exited.
 			try {
+				if (launchTask && !view?.term) {
+					await Promise.race([
+						launchTask.catch(() => {}),
+						new Promise<void>((r) => setTimeout(r, 3000))
+					]);
+				}
 				// A TUI that failed to open (or is gone) has no exit to wait for.
 				if (status !== 'error' && view?.term) {
-					view.close();
-					await daemonExit;
+					if (!daemonTermExited) {
+						view.close();
+						await Promise.race([daemonExit, new Promise<void>((r) => setTimeout(r, 4000))]);
+					}
+					view.dispose();
 				}
 				await onBackToGui();
 			} catch (e) {
 				if (disposed) return;
+				explicitBackToGui = false;
 				closing = false;
 				status = 'error';
 				errMsg = String(e);
@@ -257,6 +321,7 @@
 			await onBackToGui();
 		} catch (e) {
 			if (disposed) return;
+			explicitBackToGui = false;
 			closing = false;
 			status = 'error';
 			errMsg = String(e);
@@ -265,26 +330,41 @@
 
 	onMount(() => {
 		(async () => {
-			term = new Terminal({ ...terminalLook(), cursorBlink: true, allowProposedApi: true });
+			term = new Terminal({ ...terminalLook(), cursorBlink: true, allowProposedApi: true, scrollback: 5000 });
 			fit = new FitAddon();
 			term.loadAddon(fit);
 			if (host) term.open(host);
 			cleanups.push(useTerminalInput(term));
-			useWebgl(term);
-			fit.fit();
+			try {
+				useWebgl(term);
+			} catch (e) {
+				console.warn('tui: WebGL renderer unavailable, using DOM', e);
+			}
+			await waitForLayout();
+			if (disposed || closing) {
+				cleanups.forEach((f) => f());
+				return;
+			}
+			refit();
 			// Moved here from the chat: the keys go to the TUI at once.
 			if (session) term.focus();
 
-			const unOut = await listen<{ id: string; data: string }>('pty-output', (e) => {
-				if (e.payload.id === id) term?.write(e.payload.data);
-			});
-			const unExit = await listen<string>('pty-exit', (e) => {
-				if (e.payload === id && status === 'running') status = 'exited';
-			});
-			cleanups.push(unOut, unExit);
+			if (!session) {
+				const unOut = await listen<{ id: string; data: string }>('pty-output', (e) => {
+					if (e.payload.id === id) term?.write(e.payload.data);
+				});
+				const unExit = await listen<string>('pty-exit', (e) => {
+					if (e.payload === id && status === 'running') status = 'exited';
+				});
+				cleanups.push(unOut, unExit);
+			}
 
 			term.onData(write);
 			term.onResize(({ cols, rows }) => resize(cols, rows));
+
+			const ro = new ResizeObserver(refit);
+			if (host) ro.observe(host);
+			cleanups.push(() => ro.disconnect());
 
 			if (disposed || closing) {
 				cleanups.forEach((f) => f());
@@ -292,10 +372,6 @@
 			}
 			launchTask = launch();
 			await launchTask;
-
-			const ro = new ResizeObserver(refit);
-			if (host) ro.observe(host);
-			cleanups.push(() => ro.disconnect());
 
 			if (disposed) cleanups.forEach((f) => f());
 		})();
@@ -317,9 +393,19 @@
 		disposed = true;
 		closing = true;
 		cleanups.forEach((f) => f());
-		// A session's TUI goes on without this view.
-		if (session) leave();
-		else ptyClose(id).catch(() => {});
+		// A session's TUI goes on without this view unless the user explicitly
+		// asked to return to GUI (in which case always close it so no zombie TUI
+		// stays alive blocking GUI messages).
+		if (session) {
+			if (explicitBackToGui) {
+				view?.close();
+				view?.dispose();
+			} else {
+				leave();
+			}
+		} else {
+			ptyClose(id).catch(() => {});
+		}
 		term?.dispose();
 	});
 </script>
@@ -337,6 +423,9 @@
 				<div class="err"><Notice mono>{errMsg}</Notice></div>
 			{/if}
 			<div class="row">
+				{#if onBackToGui}
+					<Button variant="primary" size="sm" disabled={closing} onclick={backToGui}>{t('dock.tui.backToGui')}</Button>
+				{/if}
 				{#if status === 'missing' && onOpenSettings}
 					<Button size="sm" onclick={onOpenSettings}>{t('dock.tui.openSettings')}</Button>
 				{/if}

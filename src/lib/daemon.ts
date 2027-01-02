@@ -66,6 +66,8 @@ const DAEMON_EVENTS = new Set([
 /** Frames for one terminal's viewers (`onTerm`), unless one answers a
  *  request (`term_attached` does, when sent with an id). */
 const TERM_EVENTS = new Set(['term_attached', 'term_output', 'term_exit', 'term_detached']);
+const EARLY_TERM_MAX_FRAMES = 128;
+const EARLY_TERM_TTL_MS = 3_000;
 const CLOSE_TIMEOUT_MS = 10_000;
 
 /** An error the daemon replied with: it was reached, so retrying the
@@ -305,15 +307,49 @@ export class DaemonClient {
 	}
 
 	#terms = new Map<string, (frame: Frame) => void>();
+	#earlyTermFrames = new Map<string, { frames: Frame[]; timer: ReturnType<typeof setTimeout> }>();
 
 	/** Routes a terminal's `term_attached`, `term_output`, `term_exit` and
 	 *  `term_detached` frames to `handler` (terminals this connection views);
-	 *  returns the unsubscribe. */
+	 *  returns the unsubscribe. Any frames that arrived before `onTerm` was
+	 *  registered (e.g. fast output or immediate exit right after `term_opened`)
+	 *  are flushed immediately in FIFO order. */
 	onTerm(term: string, handler: (frame: Frame) => void): () => void {
 		this.#terms.set(term, handler);
+		const early = this.#earlyTermFrames.get(term);
+		if (early) {
+			clearTimeout(early.timer);
+			this.#earlyTermFrames.delete(term);
+			for (const frame of early.frames) {
+				if (this.#terms.get(term) !== handler) break;
+				handler(frame);
+			}
+		}
 		return () => {
 			if (this.#terms.get(term) === handler) this.#terms.delete(term);
 		};
+	}
+
+	#bufferEarlyTermFrame(term: string, frame: Frame) {
+		let entry = this.#earlyTermFrames.get(term);
+		if (!entry) {
+			const timer = setTimeout(() => {
+				this.#earlyTermFrames.delete(term);
+			}, EARLY_TERM_TTL_MS);
+			entry = { frames: [], timer };
+			this.#earlyTermFrames.set(term, entry);
+		}
+		if (entry.frames.length < EARLY_TERM_MAX_FRAMES) {
+			entry.frames.push(frame);
+		} else if (frame.type === 'term_exit' || frame.type === 'term_detached') {
+			// Never drop terminal lifecycle end events when the buffer is full.
+			entry.frames[entry.frames.length - 1] = frame;
+		}
+	}
+
+	#clearEarlyTermFrames() {
+		for (const entry of this.#earlyTermFrames.values()) clearTimeout(entry.timer);
+		this.#earlyTermFrames.clear();
 	}
 
 	#receive(frame: Frame, raw: string) {
@@ -326,7 +362,9 @@ export class DaemonClient {
 			return;
 		}
 		if (TERM_EVENTS.has(String(frame.type)) && typeof frame.term === 'string') {
-			this.#terms.get(frame.term)?.(frame);
+			const handler = this.#terms.get(frame.term);
+			if (handler) handler(frame);
+			else this.#bufferEarlyTermFrame(frame.term, frame);
 			return;
 		}
 		if (DAEMON_EVENTS.has(String(frame.type))) {
@@ -402,6 +440,7 @@ export class DaemonClient {
 	 *  view finds that out when it tries). */
 	#lost() {
 		this.#socket = null;
+		this.#clearEarlyTermFrames();
 		for (const session of this.#usage.keys()) this.#forgetUsage(session);
 		this.onDisconnect();
 		const terms = [...this.#terms];

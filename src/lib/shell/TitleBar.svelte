@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { overBrowser } from '$lib/browser.svelte';
 	import { onMount, type Snippet } from 'svelte';
 	import SidebarSimpleIcon from 'phosphor-svelte/lib/SidebarSimpleIcon';
 	import PlusIcon from 'phosphor-svelte/lib/PlusIcon';
@@ -151,7 +152,7 @@
 			{#if menuOpen}
 				{#if hasGroupedGrid}
 					<button type="button" class="add-backdrop" aria-label={t('common.close')} tabindex="-1" onclick={() => (menuOpen = false)}></button>
-					<div class="add-pop" role="menu" aria-label={t('shell.addPanel')}>
+					<div use:overBrowser class="add-pop" role="menu" aria-label={t('shell.addPanel')}>
 						{#each primaryAdd as item (item.key)}
 							{@const Icon = item.icon}
 							<button
