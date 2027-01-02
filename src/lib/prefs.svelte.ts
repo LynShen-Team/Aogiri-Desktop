@@ -79,6 +79,9 @@ type PrefsShape = {
 	thinkingSummaries: boolean;
 	/** A sound when a task ends or needs the user, unless they are watching it (chime.ts). */
 	sounds: boolean;
+	/** Interface UI typography base size (`--ui-font-size`, default 14px).
+	 *  Adjusts `--fs-*` tokens independently without mutating root `html` font-size. */
+	uiFontSize: number;
 	/** Interface zoom (the webview's page zoom), one of ZOOM_STEPS. */
 	zoom: number;
 };
@@ -118,6 +121,7 @@ const DEFAULTS: PrefsShape = {
 	footCost: true,
 	thinkingSummaries: true,
 	sounds: true,
+	uiFontSize: 14,
 	zoom: 1
 };
 
@@ -207,6 +211,7 @@ const inApp = () => typeof window !== 'undefined' && '__TAURI_INTERNALS__' in wi
 
 /** The zoom levels ⌘+ / ⌘- step through. */
 export const ZOOM_STEPS = [0.67, 0.75, 0.8, 0.9, 1, 1.1, 1.25, 1.5, 1.75, 2];
+const uiFontSize = (v: unknown) => (typeof v === 'number' && Number.isFinite(v) ? Math.min(18, Math.max(12, Math.round(v))) : 14);
 const zoomLevel = (v: unknown) => (typeof v === 'number' && ZOOM_STEPS.includes(v) ? v : 1);
 const onMac = () => typeof navigator !== 'undefined' && /Macintosh|Mac OS X/.test(navigator.userAgent);
 
@@ -248,6 +253,7 @@ class PrefsStore {
 	footCost = $state(DEFAULTS.footCost);
 	thinkingSummaries = $state(DEFAULTS.thinkingSummaries);
 	sounds = $state(DEFAULTS.sounds);
+	uiFontSize = $state(DEFAULTS.uiFontSize);
 	zoom = $state(DEFAULTS.zoom);
 
 	init() {
@@ -291,6 +297,8 @@ class PrefsStore {
 		this.footCost = p.footCost !== false;
 		this.thinkingSummaries = p.thinkingSummaries !== false;
 		this.sounds = p.sounds !== false;
+		this.uiFontSize = uiFontSize(p.uiFontSize);
+		this.#applyUiFontSize();
 		this.zoom = zoomLevel(p.zoom);
 		if (this.zoom !== 1) this.#applyZoom();
 		if (outdated) this.#save();
@@ -351,6 +359,7 @@ class PrefsStore {
 					footCost: this.footCost,
 					thinkingSummaries: this.thinkingSummaries,
 					sounds: this.sounds,
+					uiFontSize: this.uiFontSize,
 					zoom: this.zoom
 				})
 			);
@@ -553,6 +562,23 @@ class PrefsStore {
 	#applyZoom() {
 		if (typeof document !== 'undefined') document.documentElement.style.setProperty('--ui-zoom', String(this.zoom));
 		if (inApp()) getCurrentWebview().setZoom(this.zoom).catch((e) => console.error('setZoom', e));
+	}
+
+	setUiFontSize(v: number) {
+		this.uiFontSize = uiFontSize(v);
+		this.#applyUiFontSize();
+		this.#save();
+	}
+
+	/** Apply independent UI typography scale via `--ui-font-size` without
+	 *  mutating root `html { font-size }` (preserving 16px `rem` geometry). */
+	#applyUiFontSize() {
+		if (typeof document === 'undefined') return;
+		if (this.uiFontSize === DEFAULTS.uiFontSize) {
+			document.documentElement.style.removeProperty('--ui-font-size');
+		} else {
+			document.documentElement.style.setProperty('--ui-font-size', `${this.uiFontSize}px`);
+		}
 	}
 
 	setTerminalFontSize(v: number) {

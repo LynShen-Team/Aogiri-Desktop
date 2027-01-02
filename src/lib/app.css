@@ -87,13 +87,18 @@
 	/* The two display moments only, at weight 500 and --fs-2xl. */
 	--font-display: 'Noto Serif SC', 'Source Han Serif SC', 'Songti SC', serif;
 
-	--fs-2xs: 11px; /* badges, key glyphs, mono labels */
-	--fs-xs: 12px; /* metadata, descriptions, group heads */
-	--fs-sm: 13px; /* frame text: rows, tabs, menus, buttons */
-	--fs-md: 15px; /* conversation text, composer */
-	--fs-lg: 18px; /* settings page, dialog and navigation titles */
-	--fs-xl: 22px; /* canvas-page and overview titles */
-	--fs-2xl: 28px; /* the display moments */
+	/* Independent UI typography scale: `--ui-font-size` (default 14px) drives
+	   all `--fs-*` steps via `calc(...)` while root `html { font-size: 16px }`
+	   stays locked so `rem` icons, padding, radii, and layout geometry never
+	   distort when users adjust UI font scale. */
+	--ui-font-size: 14px;
+	--fs-2xs: calc(var(--ui-font-size) - 3px); /* 11px: badges, key glyphs, mono labels */
+	--fs-xs: calc(var(--ui-font-size) - 2px); /* 12px: metadata, descriptions, group heads */
+	--fs-sm: calc(var(--ui-font-size) - 1px); /* 13px: frame text: rows, tabs, menus, buttons */
+	--fs-md: calc(var(--ui-font-size) + 1px); /* 15px: conversation text, composer */
+	--fs-lg: calc(var(--ui-font-size) + 4px); /* 18px: settings page, dialog and navigation titles */
+	--fs-xl: calc(var(--ui-font-size) + 8px); /* 22px: canvas-page and overview titles */
+	--fs-2xl: calc(var(--ui-font-size) + 14px); /* 28px: the display moments */
 
 	/* Radius (design.md, "Corners"): soft, Apple-like corners on one scale.
 	   A nested corner is concentric: inner radius = outer radius − the gap
@@ -286,6 +291,11 @@
 input:not([type='range']):focus-visible,
 textarea:focus-visible {
 	outline: none;
+}
+html {
+	/* Lock root rem baseline at 16px so UI typography scaling via
+	   `--ui-font-size` never distorts rem-based layout geometry. */
+	font-size: 16px;
 }
 html,
 body {

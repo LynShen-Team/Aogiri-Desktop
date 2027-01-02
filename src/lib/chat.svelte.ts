@@ -262,6 +262,14 @@ export interface ResumeItem {
 	label: string;
 	detail: string;
 	active: boolean;
+	/** Forward-compatible rewind preview warnings: shell-modified or externally
+	 *  edited files that cannot be auto-reverted. */
+	bash_ignored?: string[];
+	external_modified?: string[];
+}
+export interface RewindWarning {
+	bashIgnored: string[];
+	externalModified: string[];
 }
 export type Picker =
 	| { kind: 'tree'; nodes: TreeNode[] }
@@ -444,6 +452,8 @@ const PENDING_MODES: Record<string, ApprovalMode> = { manual: 'ask', 'auto-edit'
 const str = (v: unknown) => (typeof v === 'string' ? v : '');
 const num = (v: unknown) => (typeof v === 'number' ? v : 0);
 const arr = <T>(v: unknown) => (Array.isArray(v) ? (v as T[]) : []);
+const stringList = (v: unknown): string[] =>
+	Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string' && x.length > 0) : [];
 
 /** Count added/removed lines in a unified-diff-ish string (ignoring +++/--- file
  *  headers). Used to attribute an edit's line delta to its turn. */
@@ -1269,7 +1279,17 @@ export class ChatState {
 	// before sending `/rewind`, and the checkpoint_view handler resolves it to a
 	// concrete turn id (positional: the i-th user turn matches the i-th user message).
 	rewindIntent = $state<{ userIndex: number; text: string; files?: string[] } | null>(null);
-	pendingRewind = $state<{ id: string; text: string; files?: string[] } | null>(null);
+	pendingRewind = $state<{
+		id: string;
+		text: string;
+		files?: string[];
+		bashIgnored?: string[];
+		externalModified?: string[];
+	} | null>(null);
+	/** Forward-compatible honest rewind warning surfaced when the engine/daemon
+	 *  reports shell-modified (`bash_ignored`) or externally edited
+	 *  (`external_modified`) files that were not auto-reverted. */
+	rewindWarning = $state<RewindWarning | null>(null);
 
 	// Engine crash auto-restart bookkeeping (driven by the page on agent-exit).
 	// $state so the diagnostics panel reflects restarts live.
@@ -1398,6 +1418,7 @@ export class ChatState {
 		}
 		this.lastTurnAuto = false;
 		this.lastError = null;
+		this.rewindWarning = null;
 		this.#trackSend({ kind: 'user', text: content, state: 'sending', ...(images?.length ? { images } : {}), ...(files?.length ? { files } : {}) });
 		this.#pendingUserEcho = content;
 		this.#resetCurrent();
@@ -2512,11 +2533,29 @@ export class ChatState {
 					const { text, files } = this.rewindIntent;
 					this.rewindIntent = null;
 					if (target) {
-						this.pendingRewind = { id: target.id, text, ...(files?.length ? { files } : {}) };
+						const bashIgnored = stringList(target.bash_ignored ?? ev.bash_ignored);
+						const externalModified = stringList(target.external_modified ?? ev.external_modified);
+						this.pendingRewind = {
+							id: target.id,
+							text,
+							...(files?.length ? { files } : {}),
+							...(bashIgnored.length ? { bashIgnored } : {}),
+							...(externalModified.length ? { externalModified } : {})
+						};
 						break;
 					}
 				}
 				this.picker = { kind: 'checkpoint', items };
+				break;
+			}
+			case 'rewind_result':
+			case 'checkpoint_restored':
+			case 'rewind_warning': {
+				const bashIgnored = stringList(ev.bash_ignored);
+				const externalModified = stringList(ev.external_modified);
+				if (bashIgnored.length || externalModified.length) {
+					this.rewindWarning = { bashIgnored, externalModified };
+				}
 				break;
 			}
 			case 'transcript': {

@@ -108,6 +108,7 @@
 	import { canHandOffToTui, isValidResumeSessionId } from '$lib/tuiHandoff';
 	import type { TabIcon } from '$lib/workbench/tabChrome';
 	import Mosaic from '$lib/workbench/Mosaic.svelte';
+	import FloatingChatHost from '$lib/workbench/FloatingChatHost.svelte';
 	import FloatingPanelModal from '$lib/workbench/FloatingPanelModal.svelte';
 	import { getPanelPlace, setPanelPlace } from '$lib/workbench/panelPlacement';
 	import AppWindowIcon from 'phosphor-svelte/lib/AppWindowIcon';
@@ -421,6 +422,25 @@
 	}
 	// Floating modal panel (when prefs.openElsewhere === 'modal' or popped out).
 	let modalPanel = $state<TileTab | null>(null);
+	// Single-instance floating chat dock when a non-chat panel is maximized.
+	let floatingChatExpanded = $state(false);
+	let floatingChatSlotEl = $state<HTMLElement | null>(null);
+	const floatingChatTab = $derived.by(() => {
+		if (!tiles.maximized || !active || active.surface === 'tui' || homeShown || showPlugins || showEgg || !!pageProject) return null;
+		const maxLeaf = findLeaf(tiles.root, tiles.maximized);
+		if (!maxLeaf) return null;
+		const panelKey = chatPanel(active.id);
+		// Only float when the maximized leaf is NOT the active chat's leaf.
+		if (maxLeaf.tabs.some((tb) => tb.panel === panelKey)) return null;
+		const chatLeaf = leafOfTab(tiles.root, panelKey);
+		return chatLeaf?.tabs.find((tb) => tb.panel === panelKey) ?? null;
+	});
+	$effect(() => {
+		if (!floatingChatTab) {
+			floatingChatExpanded = false;
+			floatingChatSlotEl = null;
+		}
+	});
 	// A project's page over the canvas (the sidebar stays); any session
 	// shown there closes it.
 	let projectPageId = $state<string | null>(null);
@@ -2233,6 +2253,7 @@
 							onTabContext={openTileChrome}
 							onTabRename={openTileChrome}
 							tabMenu={tileMenu}
+							floatingSlot={floatingChatTab && floatingChatExpanded && floatingChatSlotEl ? { tabId: floatingChatTab.id, el: floatingChatSlotEl } : null}
 						>
 								{#snippet actions(tab)}
 									{@const sid = chatSessionOf(tab.panel)}
@@ -2383,6 +2404,15 @@
 								{/if}
 							{/snippet}
 						</Mosaic>
+					{/if}
+					{#if floatingChatTab && active}
+						<FloatingChatHost
+							chat={active.chat}
+							bind:slotEl={floatingChatSlotEl}
+							bind:expanded={floatingChatExpanded}
+							onStop={() => dispatch(active.id, { op: 'interrupt' })}
+							onRestoreSplit={() => tiles.maximized && applyTiles(toggleMaximize(tiles, tiles.maximized))}
+						/>
 					{/if}
 				</div>
 			</div>

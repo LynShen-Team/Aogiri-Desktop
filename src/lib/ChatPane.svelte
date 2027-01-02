@@ -98,6 +98,7 @@
 	import UsageLimit from '$lib/UsageLimit.svelte';
 	import { limitResume } from '$lib/limitResume.svelte';
 	import Button from '$lib/ui/Button.svelte';
+	import Notice from '$lib/ui/Notice.svelte';
 	import SideAnswers from '$lib/SideAnswers.svelte';
 	import ProgressCards from '$lib/agents/ProgressCards.svelte';
 	import { anyCard, cardsLayout, cardsShown } from '$lib/agents/progressCards';
@@ -2254,6 +2255,21 @@
 			</div>
 		{/if}
 
+		{#if chat.rewindWarning}
+			<div class="approval-wrap">
+				<Notice tone="warn" onDismiss={() => (chat.rewindWarning = null)}>
+					<div class="rewind-warns">
+						{#if chat.rewindWarning.bashIgnored.length}
+							<p>{t('chat.rewindBashIgnored', { files: chat.rewindWarning.bashIgnored.join(', ') })}</p>
+						{/if}
+						{#if chat.rewindWarning.externalModified.length}
+							<p>{t('chat.rewindExternalModified', { files: chat.rewindWarning.externalModified.join(', ') })}</p>
+						{/if}
+					</div>
+				</Notice>
+			</div>
+		{/if}
+
 		{#if chat.planRevising}
 			<div class="approval-wrap">
 				<div class="revising">
@@ -2427,6 +2443,18 @@
 		<div class="trust-body">
 			<p>{@html t('shell.rewindBody')}</p>
 			<code class="trust-path">{sentLabel(chat.pendingRewind.text).slice(0, 120)}</code>
+			{#if chat.pendingRewind.bashIgnored?.length || chat.pendingRewind.externalModified?.length}
+				<Notice tone="warn">
+					<div class="rewind-warns">
+						{#if chat.pendingRewind.bashIgnored?.length}
+							<p>{t('chat.rewindBashIgnored', { files: chat.pendingRewind.bashIgnored.join(', ') })}</p>
+						{/if}
+						{#if chat.pendingRewind.externalModified?.length}
+							<p>{t('chat.rewindExternalModified', { files: chat.pendingRewind.externalModified.join(', ') })}</p>
+						{/if}
+					</div>
+				</Notice>
+			{/if}
 		</div>
 		{#snippet footer()}
 			<Button variant="ghost" onclick={() => (chat.pendingRewind = null)}>{t('common.cancel')}</Button>
@@ -2789,6 +2817,17 @@
 	}
 
 	/* ---------- modals (trust / rewind) ---------- */
+	.rewind-warns {
+		display: flex;
+		flex-direction: column;
+		gap: 4px;
+	}
+	.rewind-warns p {
+		margin: 0;
+		font-size: var(--fs-xs);
+		line-height: 1.45;
+		word-break: break-word;
+	}
 	.trust-body {
 		font-size: var(--fs-md);
 		line-height: 1.55;

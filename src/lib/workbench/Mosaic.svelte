@@ -57,7 +57,8 @@
 		actions,
 		onTabContext,
 		onTabRename,
-		tabMenu
+		tabMenu,
+		floatingSlot = null
 	}: {
 		layout: TileLayout;
 		/** Hide the tab bar while the canvas holds a single tab: the window title
@@ -91,6 +92,10 @@
 		tabMenu?: (tab: TileTab) => ContextItem[];
 		/** Double-click on a tab (rename affordance — never maximizes). */
 		onTabRename?: (tab: TileTab, ev: MouseEvent) => void;
+		/** Optional external portal target (FloatingChatHost) that temporarily
+		 *  hosts one live tab's single-instance DOM node while another leaf is
+		 *  maximized, returning it to its pane slot when cleared. */
+		floatingSlot?: { tabId: string; el: HTMLElement | null } | null;
 	} = $props();
 
 	let rootEl = $state<HTMLElement | null>(null);
@@ -253,13 +258,13 @@
 	const hosts = new Map<string, Host>();
 	const slots = new Map<string, HTMLElement>();
 
-	/** Puts a tab's content into its pane once both exist. A moved element
-	 *  forgets how far it was scrolled: that is put back. */
+	/** Puts a tab's content into its pane (or active floating slot) once both
+	 *  exist. A moved element forgets how far it was scrolled: that is put back. */
 	function place(id: string) {
 		const host = hosts.get(id);
-		const slot = slots.get(id);
-		if (!host || !slot || host.node.parentElement === slot) return;
-		slot.appendChild(host.node);
+		const target = floatingSlot?.tabId === id && floatingSlot.el ? floatingSlot.el : slots.get(id);
+		if (!host || !target || host.node.parentElement === target) return;
+		target.appendChild(host.node);
 		for (const [el, [top, left]] of host.scroll) {
 			if (!host.node.contains(el)) {
 				host.scroll.delete(el);
@@ -269,6 +274,16 @@
 			el.scrollLeft = left;
 		}
 	}
+
+	// Re-home the floating tab whenever `floatingSlot` expands, collapses, or switches tab.
+	let prevFloatId: string | null = null;
+	$effect(() => {
+		const nextId = floatingSlot?.el ? floatingSlot.tabId : null;
+		const oldId = prevFloatId;
+		prevFloatId = nextId;
+		if (oldId && oldId !== nextId) place(oldId);
+		if (nextId) place(nextId);
+	});
 
 	/** A leaf's pane for one tab. When it goes, the content waits in its
 	 *  stash cell for the next pane (unless that one took it already). */

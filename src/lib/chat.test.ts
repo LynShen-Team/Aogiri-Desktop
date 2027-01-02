@@ -1432,6 +1432,28 @@ describe('boundedOutput', () => {
 		const reply = c.messages.find((m) => m.kind === 'assistant');
 		expect(reply?.kind === 'assistant' && reply.turn?.cachedInTokens).toBe(1500);
 	});
+	it('captures forward-compatible bash_ignored and external_modified warnings on rewind preview and result', () => {
+		const c = new ChatState();
+		c.rewindIntent = { userIndex: 0, text: 'hello' };
+		c.handle({
+			type: 'checkpoint_view',
+			items: [{ id: 'cp-1', label: 't0', detail: '', active: false, bash_ignored: ['dist/app.js'], external_modified: ['README.md'] }]
+		} as never);
+		expect(c.pendingRewind).toMatchObject({
+			id: 'cp-1',
+			text: 'hello',
+			bashIgnored: ['dist/app.js'],
+			externalModified: ['README.md']
+		});
+		c.handle({
+			type: 'rewind_result',
+			bash_ignored: ['build.log'],
+			external_modified: ['notes.md']
+		} as never);
+		expect(c.rewindWarning).toEqual({ bashIgnored: ['build.log'], externalModified: ['notes.md'] });
+		c.optimisticUser('next');
+		expect(c.rewindWarning).toBeNull();
+	});
 });
 
 import { merged, refilled, replayShows } from './chat.svelte';

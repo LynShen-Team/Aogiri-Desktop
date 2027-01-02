@@ -14,6 +14,8 @@ const chat = {
 		rewindTitleN: '回退到此轮并重写（还原文件改动，丢弃后面 {n} 轮）',
 		rewindNoCheckpoint: '这一轮开始前没有文件快照，只回退了对话，文件没有还原',
 		rewindRestoreFailed: '文件没有还原：{error}',
+		rewindBashIgnored: '以下文件由终端命令改动，不会自动还原：{files}',
+		rewindExternalModified: '以下文件在外部被修改，不会自动还原：{files}',
 		quoteTitle: '引用到输入框',
 		copyTurn: '复制整段回复',
 		// Forks (ForkDialog.svelte, the fork strip in ChatPane).
@@ -753,6 +755,8 @@ const chat = {
 		rewindTitleN: 'Rewind to this turn and rewrite (reverts file changes, drops the {n} turns after it)',
 		rewindNoCheckpoint: 'No file snapshot was taken before this turn: only the conversation was rewound, and the files are unchanged',
 		rewindRestoreFailed: 'Could not restore the files: {error}',
+		rewindBashIgnored: 'Shell-modified files were not auto-reverted: {files}',
+		rewindExternalModified: 'Externally modified files were not auto-reverted: {files}',
 		quoteTitle: 'Quote into the composer',
 		copyTurn: 'Copy the whole reply',
 		fork: {
