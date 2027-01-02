@@ -1,17 +1,11 @@
 <script lang="ts">
-	// Settings → 账户 for a signed-in LynShen Console account, in the manner
-	// of macOS System Settings: who it is (the avatar changes on a click, and
-	// the website shows it too), then full-width groups of rows:
-	//   套餐与余额  the plan (state, end, its windows), who pays (the plan
-	//              only or the balance only, PlanFundingChoice), the balance
-	//              with 充值, the currency; 购买套餐 and 充值 open Settings →
-	//              套餐与充值 (PurchaseSection), where both are bought in the app;
-	//   用量       用量明细, with the last minute's usage as its second line;
-	//   more       模型广场, API 密钥, the console (邀请好友 and 授权设备 are
-	//              tabs of the 账户 group, beside this page);
-	//   sign-in    重新登录 and 退出登录, quiet, at the bottom.
-	// The account card in the sidebar shows a short summary and opens this
-	// page for the rest.
+	// Settings → 账户 (概览 tab) for a signed-in LynShen Console account:
+	//   header      avatar, username, role badge, email, and compact right-aligned
+	//               重新登录 / 退出登录 actions;
+	//   套餐与余额   plan state, funding choice, balance with 充值, currency;
+	//   常用入口     compact 2-column grid for 用量明细 (with live RPM/TPM/cache hit),
+	//               模型广场, API 密钥, and 网页控制台;
+	//   footer      quiet inline community & legal links.
 	import { onMount, untrack } from 'svelte';
 	import SquaresFourIcon from 'phosphor-svelte/lib/SquaresFourIcon';
 	import KeyIcon from 'phosphor-svelte/lib/KeyIcon';
@@ -26,7 +20,6 @@
 	import Segmented from '$lib/ui/Segmented.svelte';
 	import SettingsSection from './SettingsSection.svelte';
 	import SettingsRow from './SettingsRow.svelte';
-	import SupportLinksRows from './SupportLinksRows.svelte';
 	import { toast } from '$lib/ui/toast.svelte';
 	import { AVATAR_ACCEPT } from '$lib/accountAvatar';
 	import { accountAvatar } from '$lib/accountAvatar.svelte';
@@ -34,6 +27,7 @@
 	import { prefs } from '$lib/prefs.svelte';
 	import { balanceWithBonusText, shownBalanceText } from '$lib/money';
 	import { openExternal } from '$lib/openExternal';
+	import { DEFAULT_WEB_URL, DISCORD_URL, QQ_GROUP_URL, SUPPORT_MAILTO, webUrl } from '$lib/links';
 	import { avatarInitial, cacheHitText, liveCount, roleBadgeKey } from '$lib/account';
 	import { fetchMonoizeLiveUsage, readConfig, type LiveUsage, type MonoizeUser } from '$lib/protocol';
 	import { planDate, planDevicesText } from '$lib/trial';
@@ -61,7 +55,7 @@
 		onSquare: () => void;
 		onApiKey: () => void;
 		onUsage: () => void;
-		/** Unused: 邀请好友 and 授权设备 are tabs beside this page now. */
+		/** Unused: 邀请好友 and 授权设备 are sub-tabs beside this view now. */
 		onInvite?: () => void;
 		onDevices?: () => void;
 		/** Settings → 套餐与充值. */
@@ -78,7 +72,7 @@
 	const balanceText = $derived(user.balance_unlimited ? t('shell.account.unlimited') : balance ? balanceWithBonusText(balance, prefs.balanceCurrency) : t('common.loading'));
 
 	// The console's web address (the update prompt reads it the same way).
-	let web = $state('https://www.lynshen.org');
+	let web = $state(DEFAULT_WEB_URL);
 	// The last minute's usage, every 10 s while the page is open.
 	let live = $state<LiveUsage | null>(null);
 	onMount(() => {
@@ -122,14 +116,15 @@
 		if (!avatarError) toast.success(t('settings.avatar.changed'));
 	}
 
-	const LINKS = $derived([
-		{ icon: SquaresFourIcon, title: t('settings.monoize.square'), sub: t('settings.accountPage.squareSub'), run: onSquare, external: false },
-		{ icon: KeyIcon, title: t('settings.page.apiKey'), sub: t('settings.monoize.managedKey'), run: onApiKey, external: false },
-		{ icon: ArrowSquareOutIcon, title: t('settings.accountPage.console'), sub: web.replace(/^https?:\/\//, ''), run: () => openExternal(`${web}/dashboard`), external: true }
+	const QUICK_LINKS = $derived([
+		{ id: 'set-account-usage', icon: ChartLineIcon, title: t('settings.accountPage.usage'), sub: liveLine, hint: t('shell.account.liveUsage'), run: onUsage, external: false },
+		{ id: 'set-account-models', icon: SquaresFourIcon, title: t('settings.monoize.square'), sub: t('settings.accountPage.squareSub'), hint: undefined, run: onSquare, external: false },
+		{ id: 'set-account-provider', icon: KeyIcon, title: t('settings.page.apiKey'), sub: t('settings.monoize.managedKey'), hint: undefined, run: onApiKey, external: false },
+		{ id: 'set-account-console', icon: ArrowSquareOutIcon, title: t('settings.accountPage.console'), sub: web.replace(/^https?:\/\//, ''), hint: undefined, run: () => openExternal(`${web}/dashboard`), external: true }
 	]);
 </script>
 
-<!-- Who it is. -->
+<!-- Who it is + compact account session actions. -->
 <section class="acct-profile">
 	<button
 		class="avatar"
@@ -140,7 +135,7 @@
 	>
 		{#if accountAvatar.src}<img src={accountAvatar.src} alt="" />{:else}<span class="initial">{avatarInitial(user.username) || '·'}</span>{/if}
 		<span class="over" aria-hidden="true">
-			{#if accountAvatar.busy}<CircleNotchIcon size={18} class="spin" />{:else}<CameraIcon size={18} />{/if}
+			{#if accountAvatar.busy}<CircleNotchIcon size={16} class="spin" />{:else}<CameraIcon size={16} />{/if}
 		</span>
 	</button>
 	<input bind:this={picker} type="file" accept={AVATAR_ACCEPT} hidden onchange={(e) => pickAvatar(e.currentTarget)} />
@@ -151,8 +146,17 @@
 		</div>
 		<p class="sub">{user.email || 'LynShen Console'}</p>
 	</div>
+	<div class="acct-actions">
+		<Button size="sm" variant="ghost" title={t('settings.accountPage.reloginSub')} onclick={onRelogin}>
+			<SignInIcon size={13} /> {t('settings.account.relogin')}
+		</Button>
+		<Button size="sm" variant="ghost" title={t('settings.accountPage.logoutSub')} onclick={onLogout}>
+			<span class="logout-lbl"><SignOutIcon size={13} /> {t('settings.account.logout')}</span>
+		</Button>
+	</div>
 </section>
 {#if avatarError}<p role="alert" class="err">{avatarError}</p>{/if}
+{#if logoutError}<p role="alert" class="err">{logoutError}</p>{/if}
 
 <SettingsSection title={t('settings.accountPage.planSection')} id="account-plan">
 	{#if deskPlan}
@@ -192,59 +196,51 @@
 	</SettingsRow>
 </SettingsSection>
 
-<SettingsSection title={t('settings.accountPage.usageSection')}>
-	<button class="lrow" onclick={onUsage}>
-		<span class="lico"><ChartLineIcon size={17} /></span>
-		<span class="ltxt">
-			<span class="ltitle">{t('settings.accountPage.usage')}</span>
-			<span class="lsub" title={t('shell.account.liveUsage')}>{liveLine}</span>
-		</span>
-		<CaretRightIcon size={14} />
-	</button>
-</SettingsSection>
+<section class="quick-sec" aria-label={t('settings.accountPage.quickSection')}>
+	<h3 class="quick-head">{t('settings.accountPage.quickSection')}</h3>
+	<div class="quick-grid">
+		{#each QUICK_LINKS as link (link.id)}
+			<button type="button" class="qcard" id={link.id} onclick={link.run}>
+				<span class="qico"><link.icon size={16} /></span>
+				<span class="qtxt">
+					<span class="qtitle">{link.title}</span>
+					<span class="qsub" title={link.hint ?? link.sub}>{link.sub}</span>
+				</span>
+				<span class="qarrow" aria-hidden="true">
+					{#if link.external}<ArrowSquareOutIcon size={13} />{:else}<CaretRightIcon size={13} />{/if}
+				</span>
+			</button>
+		{/each}
+	</div>
+</section>
 
-<SettingsSection title={t('settings.accountPage.moreSection')}>
-	{#each LINKS as link (link.title)}
-		<button class="lrow" onclick={link.run}>
-			<span class="lico"><link.icon size={17} /></span>
-			<span class="ltxt">
-				<span class="ltitle">{link.title}</span>
-				<span class="lsub">{link.sub}</span>
-			</span>
-			{#if link.external}<ArrowSquareOutIcon size={14} />{:else}<CaretRightIcon size={14} />{/if}
-		</button>
-	{/each}
-</SettingsSection>
-
-<SettingsSection title={t('settings.help.supportSection')}>
-	<SupportLinksRows {web} communityId="account-community" legalId="account-legal" />
-</SettingsSection>
-
-<!-- Quiet, at the bottom: the whole row is the button. -->
-<SettingsSection title={t('settings.accountPage.signInSection')}>
-	<button class="lrow" onclick={onRelogin} aria-labelledby="acct-relogin" aria-describedby="acct-relogin-sub">
-		<span class="lico"><SignInIcon size={17} /></span>
-		<span class="ltxt">
-			<span class="ltitle" id="acct-relogin">{t('settings.account.relogin')}</span>
-			<span class="lsub" id="acct-relogin-sub">{t('settings.accountPage.reloginSub')}</span>
-		</span>
-	</button>
-	<button class="lrow danger" onclick={onLogout} aria-labelledby="acct-logout" aria-describedby="acct-logout-sub">
-		<span class="lico"><SignOutIcon size={17} /></span>
-		<span class="ltxt">
-			<span class="ltitle" id="acct-logout">{t('settings.account.logout')}</span>
-			<span class="lsub" id="acct-logout-sub">{t('settings.accountPage.logoutSub')}</span>
-		</span>
-	</button>
-</SettingsSection>
-{#if logoutError}<p role="alert" class="err">{logoutError}</p>{/if}
+<footer class="acct-foot-links" aria-label={t('settings.help.supportSection')}>
+	<span class="foot-grp" id="set-account-community">
+		<button type="button" class="flink" onclick={() => openExternal(DISCORD_URL)}>{t('settings.help.discord')}</button>
+		<span class="sep" aria-hidden="true">·</span>
+		<button type="button" class="flink" onclick={() => openExternal(QQ_GROUP_URL)}>{t('settings.help.qqGroup')}</button>
+		<span class="sep" aria-hidden="true">·</span>
+		<button type="button" class="flink" onclick={() => openExternal(SUPPORT_MAILTO)}>{t('settings.help.email')}</button>
+	</span>
+	<span class="sep" aria-hidden="true">·</span>
+	<span class="foot-grp" id="set-account-legal">
+		<button type="button" class="flink" onclick={() => openExternal(webUrl(web, '/pricing'))}>{t('settings.help.pricing')}</button>
+		<span class="sep" aria-hidden="true">·</span>
+		<button type="button" class="flink" onclick={() => openExternal(webUrl(web, '/refund'))}>{t('settings.help.refund')}</button>
+		<span class="sep" aria-hidden="true">·</span>
+		<button type="button" class="flink" onclick={() => openExternal(webUrl(web, '/terms'))}>{t('settings.help.terms')}</button>
+		<span class="sep" aria-hidden="true">·</span>
+		<button type="button" class="flink" onclick={() => openExternal(webUrl(web, '/privacy'))}>{t('settings.help.privacy')}</button>
+	</span>
+</footer>
 
 <style>
 	.acct-profile {
 		display: flex;
 		align-items: center;
-		gap: 16px;
-		padding: 4px 0 8px;
+		gap: 14px;
+		padding: 2px 0 6px;
+		flex-wrap: wrap;
 	}
 	/* The avatar is the button that changes it: a camera on hover and focus. */
 	.avatar {
@@ -253,8 +249,8 @@
 		align-items: center;
 		justify-content: center;
 		flex-shrink: 0;
-		width: 64px;
-		height: 64px;
+		width: 52px;
+		height: 52px;
 		padding: 0;
 		border: none;
 		border-radius: var(--r-full);
@@ -272,7 +268,7 @@
 		object-fit: cover;
 	}
 	.initial {
-		font-size: var(--fs-xl);
+		font-size: var(--fs-lg);
 		font-weight: 600;
 	}
 	.over {
@@ -296,7 +292,7 @@
 	}
 	.who {
 		flex: 1;
-		min-width: 0;
+		min-width: 140px;
 	}
 	.name-row {
 		display: flex;
@@ -328,8 +324,20 @@
 		color: var(--dim);
 		font-size: var(--fs-sm);
 	}
+	.acct-actions {
+		display: inline-flex;
+		align-items: center;
+		gap: 4px;
+		flex-shrink: 0;
+	}
+	.logout-lbl {
+		display: inline-flex;
+		align-items: center;
+		gap: 5px;
+		color: var(--err);
+	}
 	.err {
-		margin: 8px 0 0;
+		margin: 6px 0 0;
 		color: var(--err);
 		font-size: var(--fs-xs);
 	}
@@ -340,49 +348,127 @@
 		font-weight: 600;
 		font-variant-numeric: tabular-nums;
 	}
-	/* A row that opens a page or the website: the whole row is the button. */
-	.lrow {
+
+	/* Compact 2-column quick links grid. */
+	.quick-sec {
+		margin-top: 22px;
+	}
+	.quick-head {
+		margin: 0 0 8px 2px;
+		font-size: var(--fs-xs);
+		font-weight: 600;
+		color: var(--dim);
+		letter-spacing: 0.01em;
+	}
+	.quick-grid {
+		display: grid;
+		grid-template-columns: repeat(2, minmax(0, 1fr));
+		gap: 8px;
+	}
+	@media (max-width: 560px) {
+		.quick-grid {
+			grid-template-columns: 1fr;
+		}
+	}
+	.qcard {
 		display: flex;
 		align-items: center;
-		gap: 12px;
-		width: 100%;
-		min-height: 56px;
-		padding: 10px 4px 10px 0;
-		border: none;
-		background: none;
+		gap: 10px;
+		min-width: 0;
+		padding: 11px 12px;
+		border: 1px solid var(--hairline);
+		border-radius: var(--r-lg);
+		background: var(--panel);
 		color: var(--dim);
 		font: inherit;
 		text-align: left;
 		cursor: pointer;
-		transition: color var(--t-fast) var(--ease-out);
+		scroll-margin: 24px;
+		transition:
+			background var(--t-fast) var(--ease-out),
+			border-color var(--t-fast) var(--ease-out),
+			color var(--t-fast) var(--ease-out);
 	}
-	.lrow:hover {
+	.qcard:hover {
+		background: var(--surface);
+		border-color: var(--border);
 		color: var(--text);
 	}
-	.lico {
+	.qico {
 		display: inline-flex;
+		align-items: center;
+		justify-content: center;
+		flex-shrink: 0;
+		width: 30px;
+		height: 30px;
+		border-radius: var(--r-md);
+		background: var(--surface2);
 		color: var(--text);
 	}
-	.ltxt {
+	.qtxt {
 		flex: 1;
 		min-width: 0;
 		display: flex;
 		flex-direction: column;
 		gap: 2px;
 	}
-	.ltitle {
+	.qtitle {
 		color: var(--text);
 		font-size: var(--fs-sm);
+		font-weight: 500;
+		line-height: 1.25;
 	}
-	.lrow.danger .lico,
-	.lrow.danger .ltitle {
-		color: var(--err);
-	}
-	.lsub {
+	.qsub {
 		overflow: hidden;
 		text-overflow: ellipsis;
 		white-space: nowrap;
-		font-size: var(--fs-xs);
+		color: var(--dim);
+		font-size: var(--fs-2xs);
 		font-variant-numeric: tabular-nums;
+	}
+	.qarrow {
+		display: inline-flex;
+		flex-shrink: 0;
+		color: var(--dim2);
+	}
+	.qcard:hover .qarrow {
+		color: var(--text);
+	}
+
+	/* Compact single-line muted footer for support & legal links. */
+	.acct-foot-links {
+		display: flex;
+		flex-wrap: wrap;
+		align-items: center;
+		gap: 4px 6px;
+		margin-top: 20px;
+		padding: 12px 2px 0;
+		border-top: 1px solid var(--hairline);
+		color: var(--dim2);
+		font-size: var(--fs-xs);
+	}
+	.foot-grp {
+		display: inline-flex;
+		flex-wrap: wrap;
+		align-items: center;
+		gap: 4px 6px;
+	}
+	.flink {
+		padding: 0;
+		border: none;
+		background: none;
+		color: var(--dim);
+		font: inherit;
+		cursor: pointer;
+		transition: color var(--t-fast) var(--ease-out);
+	}
+	.flink:hover {
+		color: var(--text);
+		text-decoration: underline;
+		text-underline-offset: 2px;
+	}
+	.sep {
+		color: var(--dim2);
+		user-select: none;
 	}
 </style>

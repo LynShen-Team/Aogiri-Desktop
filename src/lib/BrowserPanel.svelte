@@ -26,28 +26,42 @@
 		if (u) browser.open(u);
 	}
 
-	// The native webview overlays this placeholder: keep its bounds synced.
-	// ResizeObserver covers size changes (dock resize, tab hide via display:none
-	// → 0×0, which hides the webview); a slow poll catches pure position shifts.
+	// The native webview overlays this placeholder: keep its bounds synced via
+	// ResizeObserver (on host, wrapper, canvas, and body), MutationObserver for
+	// sibling banner shifts, plus window resize & capturing scroll listeners —
+	// all coalesced into a single rAF so idle time costs zero CPU/reflows.
 	$effect(() => {
 		const el = placeholder;
 		if (!el) return;
+		const z = prefs.zoom;
+		let frame = 0;
 		const sync = () => {
+			frame = 0;
 			// CSS pixels; the native window is placed in window points, which
 			// differ by the interface zoom.
 			const r = el.getBoundingClientRect();
-			const z = prefs.zoom;
 			browser.syncBounds({ x: r.left * z, y: r.top * z, w: r.width * z, h: r.height * z });
 		};
-		const ro = new ResizeObserver(sync);
+		const schedule = () => {
+			if (!frame) frame = requestAnimationFrame(sync);
+		};
+		const ro = new ResizeObserver(schedule);
 		ro.observe(el);
-		window.addEventListener('resize', sync);
-		const poll = setInterval(sync, 600);
+		if (el.parentElement) ro.observe(el.parentElement);
+		const canvas = el.closest('.canvas');
+		if (canvas && canvas !== el.parentElement) ro.observe(canvas);
+		if (document.body) ro.observe(document.body);
+		const mo = el.parentElement ? new MutationObserver(schedule) : null;
+		if (mo && el.parentElement) mo.observe(el.parentElement, { childList: true });
+		window.addEventListener('resize', schedule, { passive: true });
+		window.addEventListener('scroll', schedule, { capture: true, passive: true });
 		sync();
 		return () => {
+			cancelAnimationFrame(frame);
 			ro.disconnect();
-			window.removeEventListener('resize', sync);
-			clearInterval(poll);
+			mo?.disconnect();
+			window.removeEventListener('resize', schedule);
+			window.removeEventListener('scroll', schedule, { capture: true });
 		};
 	});
 

@@ -1,3 +1,33 @@
+<script module lang="ts">
+	const SANITIZE_MAX_ENTRIES = 400;
+	const SANITIZE_MAX_BYTES = 8 * 1024 * 1024;
+	const sanitizeCache = new Map<string, { html: string; bytes: number }>();
+	let sanitizeCacheBytes = 0;
+
+	function sanitizeCached(raw: string, sanitize: (s: string) => string): string {
+		const hit = sanitizeCache.get(raw);
+		if (hit !== undefined) {
+			sanitizeCache.delete(raw);
+			sanitizeCache.set(raw, hit);
+			return hit.html;
+		}
+		const html = sanitize(raw);
+		const bytes = (raw.length + html.length) * 2;
+		if (bytes <= SANITIZE_MAX_BYTES) {
+			while (sanitizeCache.size >= SANITIZE_MAX_ENTRIES || sanitizeCacheBytes + bytes > SANITIZE_MAX_BYTES) {
+				const oldest = sanitizeCache.keys().next().value;
+				if (oldest === undefined) break;
+				const evicted = sanitizeCache.get(oldest)!;
+				sanitizeCache.delete(oldest);
+				sanitizeCacheBytes -= evicted.bytes;
+			}
+			sanitizeCache.set(raw, { html, bytes });
+			sanitizeCacheBytes += bytes;
+		}
+		return html;
+	}
+</script>
+
 <script lang="ts">
 	import DOMPurify from 'dompurify';
 	import 'katex/dist/katex.min.css';
@@ -26,7 +56,7 @@
 	// the same text again (a list that made its items anew, a reply's chunks
 	// as it finishes), so nothing below is worked out again.
 	const source = $derived(text);
-	const html = $derived(DOMPurify.sanitize(renderMarkdown(source)));
+	const html = $derived(sanitizeCached(renderMarkdown(source), (s) => DOMPurify.sanitize(s)));
 	let root = $state<HTMLElement>();
 
 	// A ```mermaid block shows its diagram in the block's frame. The source

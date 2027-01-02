@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { overBrowser } from '$lib/browser.svelte';
 	import { onMount } from 'svelte';
 	import { popOut } from '$lib/ui/motion';
 	import ArrowCircleDownIcon from 'phosphor-svelte/lib/ArrowCircleDownIcon';
@@ -112,6 +113,7 @@
 <div class="acct-root">
 <div
 	use:portal
+	use:overBrowser
 	class="pop acct-card {side}"
 	out:popOut|global
 	role="dialog"

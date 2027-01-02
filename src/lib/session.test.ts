@@ -1154,16 +1154,41 @@ describe('SessionStore GUI ⇄ TUI handoff', () => {
 		expect(s.draft).toBe(false);
 	});
 
-	it('returnToGui shows the whole conversation again, the TUI turns included', () => {
+	it('returnToGui shows the whole conversation again, the TUI turns included, and clears stale terminal state', () => {
 		const store = new SessionStore();
 		const p = proj();
 		store.projects.push(p);
 		const s = readySession(store, p, 'claude');
 		store.openInTui(s.id);
+		s.chat.inTerminal = true;
+		s.chat.terminal = 't-old';
+		s.chat.switching = true;
 		s.chat.keepNextTranscript = true;
 		store.returnToGui(s.id);
 		expect(s.surface).toBe('gui');
+		expect(s.chat.inTerminal).toBe(false);
+		expect(s.chat.terminal).toBe('');
+		expect(s.chat.switching).toBe(false);
 		expect(s.chat.keepNextTranscript).toBe(false);
+	});
+
+	it('openInTui clears stale terminal id unless inTerminal is active', () => {
+		const store = new SessionStore();
+		const p = proj();
+		store.projects.push(p);
+		const s = readySession(store, p, 'claude');
+		s.chat.inTerminal = false;
+		s.chat.terminal = 't-stale';
+		store.openInTui(s.id);
+		expect(s.surface).toBe('tui');
+		expect(s.chat.terminal).toBe('');
+
+		const s2 = readySession(store, p, 'codex');
+		s2.chat.inTerminal = true;
+		s2.chat.terminal = 't-live';
+		store.openInTui(s2.id);
+		expect(s2.surface).toBe('tui');
+		expect(s2.chat.terminal).toBe('t-live');
 	});
 
 	it('a tab saved in the TUI comes back in the GUI', () => {

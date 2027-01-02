@@ -17,4 +17,20 @@ describe('turn stats', () => {
 		expect(turnParts(turn, ['tps'])).toEqual([]);
 		expect(turnParts({ ...turn, genMs: TPS_MIN_MS }, ['tps'])).toHaveLength(1);
 	});
+
+	it('shows cache hit percentage in tokens when cachedInTokens is reported', () => {
+		setLocale('zh');
+		const withCache = { elapsed: 1000, inTokens: 10_000, outTokens: 500, cachedInTokens: 8_000 } as TurnStats;
+		expect(turnParts(withCache, ['tokens'])).toEqual([
+			{ text: '↑10.0k (80%) ↓500', title: expect.stringContaining('80%'), mono: true }
+		]);
+		const zeroCache = { elapsed: 1000, inTokens: 10_000, outTokens: 500, cachedInTokens: 0 } as TurnStats;
+		expect(turnParts(zeroCache, ['tokens'])).toEqual([
+			{ text: '↑10.0k ↓500', title: expect.stringContaining('0%'), mono: true }
+		]);
+		const noCache = { elapsed: 1000, inTokens: 10_000, outTokens: 500 } as TurnStats;
+		expect(turnParts(noCache, ['tokens'])).toEqual([
+			{ text: '↑10.0k ↓500', title: '输入 / 输出 Token', mono: true }
+		]);
+	});
 });

@@ -62,6 +62,7 @@
 	import ComposerTray, { type TrayItem, type TraySection } from '$lib/composer/ComposerTray.svelte';
 	import { answerStep, startFlow, togglePick, type QuestionFlow } from '$lib/composer/tray';
 	import { effortLabel, effortTierLevel } from '$lib/composer/effort';
+	import { observeComposerToolbarFit } from '$lib/composer/toolbarFit';
 	import { stripGroupSuffix, type ModelRow } from '$lib/composer/modelRows';
 	import type { ChatState } from '$lib/chat.svelte';
 	import { imageViewer } from '$lib/ui/imageViewer.svelte';
@@ -1095,6 +1096,9 @@
 		voice = 'idle';
 	}
 
+	function fitToolbar(node: HTMLElement) {
+		return { destroy: observeComposerToolbarFit(node) };
+	}
 </script>
 
 <svelte:window onkeydowncapture={onWindowKeyCapture} />
@@ -1196,7 +1200,7 @@
 		</div>
 	</div>
 	<!-- One slim row under the box: add · mode · branch | model · effort · context. -->
-	<div class="composer-foot">
+	<div class="composer-foot" use:fitToolbar>
 		<button
 			class="fbtn add"
 			class:on={showAdd}
@@ -1219,7 +1223,7 @@
 					title={withShortcut(t('chat.approvalModeTitle'), 'approvalMode')}
 					aria-haspopup="menu"
 					aria-expanded={showApproval}
-				>{approvalCurrent.label}<CaretDownIcon size={12} class="car" /></button>
+				><span class="mode-label">{approvalCurrent.label}</span><CaretDownIcon size={12} class="car" /></button>
 				{#if showApproval}
 					<ModeMenu
 						items={APPROVAL}
@@ -1827,6 +1831,68 @@
 	}
 	.fbtn.effort .e {
 		white-space: nowrap;
+	}
+	.mode-label {
+		overflow: hidden;
+		text-overflow: ellipsis;
+		white-space: nowrap;
+	}
+	/* Progressive zero-flicker responsive compaction via offscreen inert clone
+	   (`data-composer-compact="0|1|2|3"`): shortens/hides secondary labels in
+	   priority order without ever unmounting real buttons or closing popovers. */
+	.composer-foot:global([data-composer-compact='1']) .iso-label,
+	.composer-foot:global([data-composer-compact='1']) .payer,
+	.composer-foot:global([data-composer-compact='1']) .foot-cost,
+	.composer-foot:global([data-composer-compact='2']) .iso-label,
+	.composer-foot:global([data-composer-compact='2']) .payer,
+	.composer-foot:global([data-composer-compact='2']) .foot-cost,
+	.composer-foot:global([data-composer-compact='3']) .iso-label,
+	.composer-foot:global([data-composer-compact='3']) .payer,
+	.composer-foot:global([data-composer-compact='3']) .foot-cost {
+		display: none;
+	}
+	.composer-foot:global([data-composer-compact='1']) .fbtn,
+	.composer-foot:global([data-composer-compact='2']) .fbtn,
+	.composer-foot:global([data-composer-compact='3']) .fbtn {
+		padding: 0 6px;
+	}
+	.composer-foot:global([data-composer-compact='1']) .fbtn.add,
+	.composer-foot:global([data-composer-compact='2']) .fbtn.add,
+	.composer-foot:global([data-composer-compact='3']) .fbtn.add {
+		padding: 0;
+	}
+	.composer-foot:global([data-composer-compact='1']) .branch-name {
+		max-width: 80px;
+	}
+	.composer-foot:global([data-composer-compact='1']) .fbtn.effort,
+	.composer-foot:global([data-composer-compact='2']) .fbtn.effort,
+	.composer-foot:global([data-composer-compact='3']) .fbtn.effort {
+		min-width: 0;
+		padding: 0 6px;
+	}
+	.composer-foot:global([data-composer-compact='2']) .branch-name,
+	.composer-foot:global([data-composer-compact='2']) .fbtn.agent-btn .aname,
+	.composer-foot:global([data-composer-compact='2']) .fbtn.effort .e,
+	.composer-foot:global([data-composer-compact='3']) .branch-name,
+	.composer-foot:global([data-composer-compact='3']) .fbtn.agent-btn .aname,
+	.composer-foot:global([data-composer-compact='3']) .fbtn.effort .e {
+		display: none;
+	}
+	.composer-foot:global([data-composer-compact='2']) .mode-label {
+		max-width: 72px;
+	}
+	.composer-foot:global([data-composer-compact='2']) .fbtn.model .m {
+		max-width: 120px;
+	}
+	.composer-foot:global([data-composer-compact='3']) .mode-label {
+		max-width: 46px;
+	}
+	.composer-foot:global([data-composer-compact='3']) .fbtn.model .m {
+		max-width: 84px;
+	}
+	.composer-foot:global([data-composer-compact='3']) .fbtn.model .u,
+	.composer-foot:global([data-composer-compact='3']) .fbtn :global(.car) {
+		display: none;
 	}
 	@keyframes effort-amber-breath {
 		0%,

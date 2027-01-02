@@ -1,9 +1,10 @@
 <script lang="ts">
-	import CircleNotchIcon from 'phosphor-svelte/lib/CircleNotchIcon';
 	import CaretRightIcon from 'phosphor-svelte/lib/CaretRightIcon';
 	import { untrack } from 'svelte';
 	import Collapse from '$lib/ui/Collapse.svelte';
 	import { t } from '$lib/i18n';
+	import { getInlineImage } from '$lib/inlineImages';
+	import UserImage from '$lib/UserImage.svelte';
 	import Notice from '$lib/ui/Notice.svelte';
 	import { diffStat, isEdit, parseToolOutput, toolIcon, toolKind, toolTarget, toolVerb, unwrapShell } from '$lib/toolSummary';
 	import { readHref } from '$lib/fileRefs';
@@ -167,24 +168,27 @@
 
 	const imageSrc = $derived.by(() => {
 		const p = parsed;
-		if (!p || kind !== 'image' || typeof p.base64 !== 'string') return null;
+		if (!p || kind !== 'image') return null;
+		if (typeof p.image_ref === 'string' && p.image_ref) return getInlineImage(p.image_ref);
+		if (typeof p.base64 !== 'string') return null;
 		const mime = s(p.mime) || 'image/png';
 		const b64 = s(p.base64);
 		if (!IMG_MIME_WHITELIST.has(mime.toLowerCase())) return null;
 		if (!isPlausibleBase64(b64)) return null;
 		return `data:${mime};base64,${b64}`;
 	});
+	const imagePath = $derived(kind === 'image' && !imageSrc && typeof parsed?.path === 'string' ? parsed.path : '');
 	// True when the tool reports an image but we refuse to render it.
 	const unsupportedImage = $derived(kind === 'image' && typeof parsed?.base64 === 'string' && !imageSrc);
 </script>
 
-<div class="tool" class:err={isError || !!errorText}>
+<div class="tool" class:running class:err={isError || !!errorText}>
 	<button class="head" class:static={isRead && !openHref} class:opens={!!openHref} onclick={onHead} title={openHref ? t('chat.openReadFile') : undefined}>
 		<span class="ico"><Icon size={16} /></span>
 		{#if heading}
 			<span class="verb heading">{heading}</span>
 		{:else}
-			<!-- Running: a light passes over what it does (ui/shimmer.ts). -->
+			<!-- Running: static icon + calm text shimmer (ui/shimmer.ts) instead of busy spinners. -->
 			<span class="what"
 				><span class="verb">{verb}</span>{#if target}<span class="target">{target}</span>{/if}{#if running}<RunLight />{/if}</span
 			>
@@ -202,9 +206,7 @@
 		{/if}
 		{#if stat}<DiffStat add={stat.add} del={stat.del} live={running} />{/if}
 		<ToolTime spans={[{ startedAt, endedAt, running }]} />
-		{#if running}
-			<CircleNotchIcon size={12} class="spin" />
-		{:else if !isRead}
+		{#if !running && !isRead}
 			<span class="chev" class:open={!collapsed}><CaretRightIcon size={13} /></span>
 		{/if}
 	</button>
@@ -228,6 +230,8 @@
 					{#if output}<pre>{output}</pre>{/if}
 				{:else if imageSrc}
 					<img class="img" src={imageSrc} alt={target} />
+				{:else if imagePath}
+					<UserImage path={imagePath} />
 				{:else if unsupportedImage}
 					<div class="meta">{t('chat.unsupportedImage')}</div>
 				{:else if kind === 'binary'}
@@ -307,6 +311,9 @@
 		flex-shrink: 0;
 		color: var(--dim2);
 		transition: color var(--t-fast) var(--ease-out);
+	}
+	.tool.running .ico {
+		color: var(--dim);
 	}
 	.head:hover:not(.static) .ico {
 		color: var(--text);

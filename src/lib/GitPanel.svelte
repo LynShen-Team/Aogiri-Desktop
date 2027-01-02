@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { overBrowser } from '$lib/browser.svelte';
 	import { onMount, untrack } from 'svelte';
 	import GitBranchIcon from 'phosphor-svelte/lib/GitBranchIcon';
 	import ArrowsClockwiseIcon from 'phosphor-svelte/lib/ArrowsClockwiseIcon';
@@ -402,7 +403,7 @@
 		</div>
 		{#if branchOpen}
 			<div class="pop-catch" role="presentation" onclick={() => (branchOpen = false)}></div>
-			<div class="pop branchpop" role="menu">
+			<div use:overBrowser class="pop branchpop" role="menu">
 				<div class="poplist">
 					{#each branches as b (b)}
 						<button class="pop-row popitem" class:cur={b === branch} role="menuitem" onclick={() => switchBranch(b)} disabled={busy}>

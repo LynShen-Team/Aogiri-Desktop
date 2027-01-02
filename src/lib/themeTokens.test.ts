@@ -128,9 +128,20 @@ describe.each(Object.entries(themes))('the frame and the canvas (%s)', (_, theme
 });
 
 describe('type, radii and depth', () => {
-	it('the type scale and the radii are the design.md steps', () => {
+	it('the type scale derives from --ui-font-size (14px) and resolves to the design.md steps without mutating html rem', () => {
+		expect(dark['--ui-font-size']).toBe('14px');
+		const base = parseFloat(dark['--ui-font-size']);
+		const resolvePx = (expr: string) => {
+			const m = /^calc\(var\(--ui-font-size\)\s*([+-])\s*(\d+(?:\.\d+)?)px\)$/.exec(expr);
+			if (!m) return expr;
+			const delta = Number(m[2]) * (m[1] === '-' ? -1 : 1);
+			return `${base + delta}px`;
+		};
+		const fsNames = ['--fs-2xs', '--fs-xs', '--fs-sm', '--fs-md', '--fs-lg', '--fs-xl', '--fs-2xl'];
+		for (const n of fsNames) expect(dark[n]).toContain('var(--ui-font-size)');
+		expect(fsNames.map((n) => resolvePx(dark[n]))).toEqual(['11px', '12px', '13px', '15px', '18px', '22px', '28px']);
+		expect(css).toMatch(/html\s*\{[^}]*font-size:\s*16px;/);
 		const px = (names: string[]) => names.map((n) => dark[n]);
-		expect(px(['--fs-2xs', '--fs-xs', '--fs-sm', '--fs-md', '--fs-lg', '--fs-xl', '--fs-2xl'])).toEqual(['11px', '12px', '13px', '15px', '18px', '22px', '28px']);
 		expect(px(['--r-xs', '--r-sm', '--r-md', '--r-lg', '--r-xl', '--r-2xl', '--r-full'])).toEqual(['4px', '8px', '10px', '14px', '18px', '22px', '999px']);
 		expect(dark['--r-sq']).toBe('2');
 	});

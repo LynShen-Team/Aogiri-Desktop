@@ -13,6 +13,7 @@
 </script>
 
 <script lang="ts">
+	import { overBrowser } from '$lib/browser.svelte';
 	import { untrack } from 'svelte';
 	import { popOut } from '$lib/ui/motion';
 	import CheckIcon from 'phosphor-svelte/lib/CheckIcon';
@@ -105,6 +106,7 @@
 
 <button class="mode-backdrop" aria-label={t('common.close')} tabindex="-1" onclick={onClose}></button>
 <div
+	use:overBrowser
 	class="pop modes"
 	role="menu"
 	bind:this={menu}

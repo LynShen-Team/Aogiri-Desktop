@@ -207,6 +207,60 @@ describe('DaemonClient', () => {
 		socket.push({ type: 'term_exit', term: 't-2', code: 0 });
 		expect(seen).toEqual(['term_attached', 'term_output', 'term_detached']);
 	});
+
+	it('buffers early term_output and term_exit frames until onTerm subscribes, and clears on expiry or disconnect', async () => {
+		vi.useFakeTimers();
+		try {
+			const env = setup();
+			const opened = env.client.open('desk-1', '/work');
+			await vi.advanceTimersByTimeAsync(0);
+			const socket = env.sockets[0];
+			socket.reply({ type: 'session_created', session: 'sess-1' });
+			await opened;
+
+			// Early frames arrive right after term_opened before onTerm registers.
+			socket.push({ type: 'term_output', term: 't-early', data: 'aGk=' });
+			socket.push({ type: 'term_output', term: 't-early', data: 'IQ==' });
+			socket.push({ type: 'term_exit', term: 't-early', code: 0 });
+
+			const seen: Record<string, unknown>[] = [];
+			env.client.onTerm('t-early', (frame) => seen.push(frame));
+			expect(seen).toEqual([
+				{ type: 'term_output', term: 't-early', data: 'aGk=' },
+				{ type: 'term_output', term: 't-early', data: 'IQ==' },
+				{ type: 'term_exit', term: 't-early', code: 0 }
+			]);
+
+			// Buffer is deleted after flush; re-subscribing does not replay stale frames.
+			const second: Record<string, unknown>[] = [];
+			env.client.onTerm('t-early', (frame) => second.push(frame));
+			expect(second).toEqual([]);
+
+			// Abandoned early buffer expires after 3s so it never leaks.
+			socket.push({ type: 'term_output', term: 't-stale', data: 'eA==' });
+			await vi.advanceTimersByTimeAsync(3_000);
+			const staleSeen: Record<string, unknown>[] = [];
+			env.client.onTerm('t-stale', (frame) => staleSeen.push(frame));
+			expect(staleSeen).toEqual([]);
+
+			// Over-cap buffer preserves trailing term_exit.
+			for (let i = 0; i < 140; i++) socket.push({ type: 'term_output', term: 't-cap', data: String(i) });
+			socket.push({ type: 'term_exit', term: 't-cap', code: 42 });
+			const capped: Record<string, unknown>[] = [];
+			env.client.onTerm('t-cap', (frame) => capped.push(frame));
+			expect(capped).toHaveLength(128);
+			expect(capped.at(-1)).toEqual({ type: 'term_exit', term: 't-cap', code: 42 });
+
+			// Disconnect clears any buffered early frames.
+			socket.push({ type: 'term_output', term: 't-drop', data: 'eA==' });
+			socket.close();
+			const afterDrop: Record<string, unknown>[] = [];
+			env.client.onTerm('t-drop', (frame) => afterDrop.push(frame));
+			expect(afterDrop).toEqual([]);
+		} finally {
+			vi.useRealTimers();
+		}
+	});
 });
 
 describe('session billing refresh', () => {

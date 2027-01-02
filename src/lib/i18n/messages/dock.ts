@@ -76,7 +76,8 @@ const dock = {
 			failed: '启动失败',
 			exited: '进程已退出',
 			restart: '重新启动',
-			backToGui: '回到 GUI'
+			backToGui: '回到 GUI',
+			connecting: '正在连接 TUI…'
 		},
 		browser: {
 			urlPlaceholder: '输入网址，回车打开',
@@ -276,7 +277,8 @@ const dock = {
 			failed: 'Failed to start',
 			exited: 'Process exited',
 			restart: 'Restart',
-			backToGui: 'Back to GUI'
+			backToGui: 'Back to GUI',
+			connecting: 'Connecting to TUI…'
 		},
 		browser: {
 			urlPlaceholder: 'Enter a URL and press Enter',

@@ -108,3 +108,133 @@ export class ReaderInput {
 		return this.#held || this.#now() - this.#keyAt < KEY_SCROLL_MS;
 	}
 }
+
+export type ScrollMode = 'follow' | 'user';
+export type ScrollCause = 'programmatic' | 'layout' | 'user';
+
+/** Distance from the bottom (px) within which an explicit downward user scroll
+ *  re-engages follow mode. */
+export const BOTTOM_EPSILON = 24;
+
+export interface ScrollMetrics {
+	scrollHeight: number;
+	clientHeight: number;
+}
+
+export interface ScrollDecision {
+	cause: ScrollCause;
+	mode: ScrollMode;
+	/** True when the layout shifted while following and the caller should repin. */
+	repin: boolean;
+}
+
+/** Deterministic scroll-owner state machine separating `user`, `programmatic`,
+ *  and `layout` scroll events. Once the user detaches (`mode === 'user'`),
+ *  streaming deltas and virtualizer layout adjustments NEVER hijack scrollTop
+ *  back to the bottom; follow mode only resumes when the user explicitly
+ *  scrolls down into `BOTTOM_EPSILON`, clicks jump-to-bottom, or sends a new
+ *  message. */
+export class ScrollOwner {
+	mode: ScrollMode = 'follow';
+	#lastTop = 0;
+	#seenHeight = 0;
+	#seenClient = 0;
+	#pendingProgrammatic: number | null = null;
+	#pendingLayout: number | null = null;
+
+	get following(): boolean {
+		return this.mode === 'follow';
+	}
+
+	/** User explicitly scrolled upward (wheel up, touch drag up, PageUp/ArrowUp). */
+	onUserScrollUp(canScroll: boolean): void {
+		if (!canScroll) return;
+		this.#pendingProgrammatic = null;
+		this.mode = 'user';
+	}
+
+	/** User explicitly requested bottom follow (sent message, clicked jump button). */
+	followNow(): void {
+		this.mode = 'follow';
+	}
+
+	/** App navigated away on user request (find hit, rail mark). */
+	detachForNavigation(): void {
+		this.#pendingProgrammatic = null;
+		this.mode = 'user';
+	}
+
+	/** Record a programmatic scroll write made by `pin()` or `follow()`. */
+	beginProgrammatic(targetTop: number, metrics: ScrollMetrics): void {
+		this.#pendingProgrammatic = targetTop;
+		this.#lastTop = targetTop;
+		this.#seenHeight = metrics.scrollHeight;
+		this.#seenClient = metrics.clientHeight;
+	}
+
+	/** Record a layout-compensation scroll write (e.g. virtualizer ResizeObserver
+	 *  adjusting scrollTop when a row above the viewport changes height). Never
+	 *  alters `mode`. */
+	beginLayoutAdjustment(targetTop: number, metrics: ScrollMetrics): void {
+		this.#pendingLayout = targetTop;
+		this.#lastTop = targetTop;
+		this.#seenHeight = metrics.scrollHeight;
+		this.#seenClient = metrics.clientHeight;
+	}
+
+	/** Classify an incoming DOM `scroll` event and update `mode` deterministically. */
+	onScroll(view: ScrollMetrics, top: number, byReader: boolean): ScrollDecision {
+		const end = view.scrollHeight - view.clientHeight;
+		const resized = view.scrollHeight !== this.#seenHeight || view.clientHeight !== this.#seenClient;
+
+		if (this.#pendingLayout !== null && Math.abs(top - this.#pendingLayout) <= 1) {
+			this.#pendingLayout = null;
+			this.#lastTop = top;
+			this.#seenHeight = view.scrollHeight;
+			this.#seenClient = view.clientHeight;
+			return { cause: 'layout', mode: this.mode, repin: false };
+		}
+
+		if (this.#pendingProgrammatic !== null && Math.abs(top - this.#pendingProgrammatic) <= 1 && end > 0) {
+			this.#pendingProgrammatic = null;
+			this.#lastTop = top;
+			this.#seenHeight = view.scrollHeight;
+			this.#seenClient = view.clientHeight;
+			return { cause: 'programmatic', mode: this.mode, repin: false };
+		}
+
+		this.#pendingLayout = null;
+		this.#pendingProgrammatic = null;
+
+		const prevTop = this.#lastTop;
+		this.#lastTop = top;
+		this.#seenHeight = view.scrollHeight;
+		this.#seenClient = view.clientHeight;
+
+		if (end <= 0) {
+			this.mode = 'follow';
+			return { cause: 'layout', mode: 'follow', repin: false };
+		}
+
+		if (this.mode === 'user') {
+			// While user owns the scrollbar, NEVER re-engage follow on upward moves
+			// or layout resizes — only when the user scrolls downward into the bottom epsilon.
+			if (top > prevTop && end - top <= BOTTOM_EPSILON) {
+				this.mode = 'follow';
+				return { cause: 'user', mode: 'follow', repin: false };
+			}
+			return { cause: resized && !byReader && top <= prevTop ? 'layout' : 'user', mode: 'user', repin: false };
+		}
+
+		// Currently in 'follow' mode.
+		const follows = followAfterScroll(view, top, prevTop, byReader, resized);
+		if (follows === false) {
+			this.mode = 'user';
+			return { cause: 'user', mode: 'user', repin: false };
+		}
+		if (follows === null) {
+			return { cause: 'layout', mode: 'follow', repin: true };
+		}
+		return { cause: byReader ? 'user' : 'layout', mode: 'follow', repin: false };
+	}
+}

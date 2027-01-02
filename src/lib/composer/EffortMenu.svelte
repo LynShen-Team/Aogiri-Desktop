@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { overBrowser } from '$lib/browser.svelte';
 	// Aogiri's original compact rounded capsule reasoning-effort slider:
 	// - Dynamic per-model stops with precision vertical hairline micro-ticks
 	// - Living 3D <EffortGlyph> morphing continuously in the compact header
@@ -290,6 +291,7 @@
 <button class="eff-backdrop" aria-label={t('common.close')} tabindex="-1" onclick={onClose}></button>
 <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
 <div
+	use:overBrowser
 	class="pop eff"
 	role="dialog"
 	tabindex="-1"

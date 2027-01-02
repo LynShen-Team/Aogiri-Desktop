@@ -28,8 +28,21 @@ export function turnParts(s: TurnStats, keys: readonly TurnStatKey[]): TurnPart[
 		if (k === 'elapsed') out.push({ text: fmtDur(s.elapsed), title: elapsedTitle, mono: true });
 		else if (k === 'ttft' && s.ttft !== undefined)
 			out.push({ text: t('chat.stat.ttftShort', { t: fmtDur(s.ttft) }), title: t('chat.stat.ttft') });
-		else if (k === 'tokens' && (s.inTokens || s.outTokens))
-			out.push({ text: `↑${fmtTokens(s.inTokens)} ↓${fmtTokens(s.outTokens)}`, title: t('chat.stat.tokens'), mono: true });
+		else if (k === 'tokens' && (s.inTokens || s.outTokens)) {
+			const cachedIn = s.cachedInTokens !== undefined ? Math.min(Math.max(0, s.cachedInTokens), s.inTokens) : null;
+			const cachePct = cachedIn !== null && s.inTokens > 0 ? Math.min(100, Math.round((cachedIn / s.inTokens) * 100)) : null;
+			out.push({
+				text:
+					cachePct !== null && cachePct > 0
+						? `↑${fmtTokens(s.inTokens)} (${cachePct}%) ↓${fmtTokens(s.outTokens)}`
+						: `↑${fmtTokens(s.inTokens)} ↓${fmtTokens(s.outTokens)}`,
+				title:
+					cachePct !== null
+						? `${t('chat.stat.tokens')} · ${t('chat.cacheHit')} ${cachePct}% (${fmtTokens(cachedIn!)})`
+						: t('chat.stat.tokens'),
+				mono: true
+			});
+		}
 		else if (k === 'tps' && s.genMs && s.genMs >= TPS_MIN_MS && s.outTokens)
 			out.push({ text: t('chat.stat.tpsShort', { n: (s.outTokens / (s.genMs / 1000)).toFixed(1) }), title: t('chat.stat.tps'), mono: true });
 		else if (k === 'files' && s.files)

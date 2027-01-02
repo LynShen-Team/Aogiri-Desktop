@@ -89,9 +89,11 @@
 		leafOfTab,
 		leavesOf,
 		serializeLayout,
+		toggleMaximize,
 		type TileLayout,
 		type TileTab
 	} from '$lib/workbench/tiles';
+	import { decideWindowAutoCollapse, hasHorizontalSplit } from '$lib/layoutCollapse';
 	import {
 		chatPanel,
 		chatSessionOf,
@@ -106,6 +108,7 @@
 	import { canHandOffToTui, isValidResumeSessionId } from '$lib/tuiHandoff';
 	import type { TabIcon } from '$lib/workbench/tabChrome';
 	import Mosaic from '$lib/workbench/Mosaic.svelte';
+	import FloatingChatHost from '$lib/workbench/FloatingChatHost.svelte';
 	import FloatingPanelModal from '$lib/workbench/FloatingPanelModal.svelte';
 	import { getPanelPlace, setPanelPlace } from '$lib/workbench/panelPlacement';
 	import AppWindowIcon from 'phosphor-svelte/lib/AppWindowIcon';
@@ -419,6 +422,25 @@
 	}
 	// Floating modal panel (when prefs.openElsewhere === 'modal' or popped out).
 	let modalPanel = $state<TileTab | null>(null);
+	// Single-instance floating chat dock when a non-chat panel is maximized.
+	let floatingChatExpanded = $state(false);
+	let floatingChatSlotEl = $state<HTMLElement | null>(null);
+	const floatingChatTab = $derived.by(() => {
+		if (!tiles.maximized || !active || active.surface === 'tui' || homeShown || showPlugins || showEgg || !!pageProject) return null;
+		const maxLeaf = findLeaf(tiles.root, tiles.maximized);
+		if (!maxLeaf) return null;
+		const panelKey = chatPanel(active.id);
+		// Only float when the maximized leaf is NOT the active chat's leaf.
+		if (maxLeaf.tabs.some((tb) => tb.panel === panelKey)) return null;
+		const chatLeaf = leafOfTab(tiles.root, panelKey);
+		return chatLeaf?.tabs.find((tb) => tb.panel === panelKey) ?? null;
+	});
+	$effect(() => {
+		if (!floatingChatTab) {
+			floatingChatExpanded = false;
+			floatingChatSlotEl = null;
+		}
+	});
 	// A project's page over the canvas (the sidebar stays); any session
 	// shown there closes it.
 	let projectPageId = $state<string | null>(null);
@@ -819,6 +841,16 @@
 	}
 	// The TUI panel of each conversation in its TUI, for the title bar's way back.
 	const tuiPanels: Record<string, TuiPanel | undefined> = $state({});
+	function exitTuiToGui(sid: string) {
+		const panel = tuiPanels[sid];
+		if (panel) {
+			void panel.backToGui();
+			return;
+		}
+		const term = sessionMap.get(sid)?.chat.terminal;
+		if (term) daemon.post({ op: 'term_close', term }).catch(() => {});
+		store.returnToGui(sid);
+	}
 	/** Into the TUI. A running reply or background task ends with the engine,
 	 *  so the user confirms that first. */
 	async function continueInTui(sid: string) {
@@ -1042,7 +1074,9 @@
 			return;
 		}
 		const leaf = leafOfTab(tiles.root, existing.id);
-		if (leaf && leaf.active === existing.id && !leaf.tabs.some((tab) => chatSessionOf(tab.panel))) {
+		if (leaf && tiles.maximized && tiles.maximized !== leaf.id) {
+			applyTiles({ ...activateTab(tiles, existing.id), maximized: null });
+		} else if (leaf && leaf.active === existing.id && !leaf.tabs.some((tab) => chatSessionOf(tab.panel))) {
 			applyTiles(closeTab(tiles, existing.id));
 		} else {
 			applyTiles(activateTab(tiles, existing.id));
@@ -1055,8 +1089,11 @@
 	function openPanelTile(kind: string) {
 		if (modalPanel?.panel === kind) return;
 		const existing = findPanelTab(kind);
-		if (existing) applyTiles(activateTab(tiles, existing.id));
-		else {
+		if (existing) {
+			const leaf = leafOfTab(tiles.root, existing.id);
+			const next = activateTab(tiles, existing.id);
+			applyTiles(leaf && tiles.maximized && tiles.maximized !== leaf.id ? { ...next, maximized: null } : next);
+		} else {
 			const target = getPanelPlace(kind);
 			if (target === 'modal') modalPanel = { id: newTabId(), panel: kind };
 			else applyTiles(openElsewhere({ id: newTabId(), panel: kind }, { place: target }));
@@ -1265,17 +1302,31 @@
 		else if (store.activeId) dispatch(store.activeId, { op: 'command', input: cmd });
 	}
 
-	// Native child webviews always paint above the DOM, so any modal overlay
-	// would appear underneath the browser — collapse it while a modal is open.
+	// Native child webviews always paint above the DOM, so any modal overlay,
+	// full-canvas page, or maximized sibling leaf covering the browser must
+	// collapse the webview while active.
 	$effect(() => {
+		const browserHiddenByMaximize =
+			!!tiles.maximized &&
+			!findLeaf(tiles.root, tiles.maximized)?.tabs.some((tb) => tb.panel === 'browser');
 		const modalOpen =
 			showSettings ||
 			showSetup ||
 			showPalette ||
 			showQuickOpen ||
+			showShortcuts ||
+			showFeedback ||
+			showEgg ||
+			homeShown ||
+			showPlugins ||
+			!!pageProject ||
+			!!pickingProject ||
+			!!tuiPick ||
 			!!taskDialogFor ||
+			(!!modalPanel && modalPanel.panel !== 'browser') ||
+			browserHiddenByMaximize ||
 			// The model picker is an in-composer popover (like effort/approval),
-			// not a centered overlay, so it needn't collapse the browser webview.
+			// handled by `use:overBrowser` when it overlaps the webview.
 			(!!chat?.picker && chat.picker.kind !== 'model') ||
 			!!chat?.trustPrompt ||
 			!!chat?.pendingRewind;
@@ -1952,6 +2003,42 @@
 			// Back to the app: the gateway's model list again (at most once every 5s).
 			window.addEventListener('focus', refreshGatewayModels);
 			cleanups.push(() => window.removeEventListener('focus', refreshGatewayModels));
+			// Smart auto-collapse on window shrink (ONLY window.resize, never the
+			// conversation's ResizeObserver so manual drags are never snapped back,
+			// and never force-reopens on widen).
+			let prevWindowWidth = window.innerWidth;
+			const onWindowResize = () => {
+				const winW = window.innerWidth;
+				const prevW = prevWindowWidth;
+				prevWindowWidth = winW;
+				if (winW >= prevW) return;
+				const chatLeaf =
+					(store.activeId ? leafOfTab(tiles.root, chatPanel(store.activeId)) : null) ??
+					leavesOf(tiles.root).find((l) => l.tabs.some((tb) => chatSessionOf(tb.panel))) ??
+					null;
+				const chatEl = chatLeaf ? document.querySelector<HTMLElement>(`[data-leaf="${chatLeaf.id}"]`) : null;
+				const mosaicEl = chatEl?.closest<HTMLElement>('.mosaic') ?? null;
+				const chatWidth = chatEl?.clientWidth ?? 0;
+				const hasSidePanel = !!chatLeaf && !tiles.maximized && hasHorizontalSplit(tiles.root);
+				const sidePanelWidth = hasSidePanel && mosaicEl ? Math.max(0, mosaicEl.clientWidth - chatWidth) : 0;
+				const decision = decideWindowAutoCollapse({
+					windowWidth: winW,
+					prevWindowWidth: prevW,
+					chatWidth,
+					hasSidePanel,
+					sidePanelWidth,
+					sidebarOpen: !sidebarCollapsed
+				});
+				if (decision.collapseSidePanel && chatLeaf && tiles.maximized !== chatLeaf.id) {
+					applyTiles(toggleMaximize(tiles, chatLeaf.id));
+				}
+				if (decision.collapseSidebar && !sidebarCollapsed) {
+					sidebarCollapsed = true;
+					writeSidebarCollapsed(localStorage, true);
+				}
+			};
+			window.addEventListener('resize', onWindowResize, { passive: true });
+			cleanups.push(() => window.removeEventListener('resize', onWindowResize));
 			loadProviders();
 			readAuthProviders()
 				.then(async (p) => {
@@ -2035,7 +2122,7 @@
 			{@const editorProject = showEgg || showSetup || homeShown ? undefined : (pageProject ?? activeProject)}
 			{#if editorProject && !editorProject.chats && !editorProject.home && !editorProject.agents && !editorProject.stale}<ProjectMenu path={editorProject.path} name={editorProject.name} onOpenGit={() => openPanelTile('git')} />{/if}
 			{#if !showEgg && !showSetup && active && active.surface === 'tui'}
-				<button class="tile-action" title={t('dock.tui.backToGui')} aria-label={t('dock.tui.backToGui')} onclick={() => active && tuiPanels[active.id]?.backToGui()}>
+				<button class="tile-action" title={t('dock.tui.backToGui')} aria-label={t('dock.tui.backToGui')} onclick={() => active && exitTuiToGui(active.id)}>
 					<ChatCircleTextIcon size={16} />
 				</button>
 			{:else if !showEgg && !showSetup && active && tuiCapable(active)}
@@ -2166,12 +2253,13 @@
 							onTabContext={openTileChrome}
 							onTabRename={openTileChrome}
 							tabMenu={tileMenu}
+							floatingSlot={floatingChatTab && floatingChatExpanded && floatingChatSlotEl ? { tabId: floatingChatTab.id, el: floatingChatSlotEl } : null}
 						>
 								{#snippet actions(tab)}
 									{@const sid = chatSessionOf(tab.panel)}
 									{@const session = sid ? sessionMap.get(sid) : undefined}
 									{#if sid && session?.surface === 'tui'}
-										<button class="tile-action" title={t('dock.tui.backToGui')} aria-label={t('dock.tui.backToGui')} onclick={() => tuiPanels[sid]?.backToGui()}>
+										<button class="tile-action" title={t('dock.tui.backToGui')} aria-label={t('dock.tui.backToGui')} onclick={() => exitTuiToGui(sid)}>
 											<ChatCircleTextIcon size={13} />
 										</button>
 									{:else if sid && session && tuiCapable(session)}
@@ -2226,6 +2314,11 @@
 												onReattach={() => store.rewatch(sid)}
 												onOpenSettings={() => openSettings('agents')}
 											/>
+											{:else}
+											<div class="tui-connecting">
+												<p>{t('dock.tui.connecting')}</p>
+												<Button size="sm" onclick={() => exitTuiToGui(sid)}>{t('dock.tui.backToGui')}</Button>
+											</div>
 											{/if}
 										{:else}
 											<!-- A render error in one conversation must not blank the
@@ -2311,6 +2404,15 @@
 								{/if}
 							{/snippet}
 						</Mosaic>
+					{/if}
+					{#if floatingChatTab && active}
+						<FloatingChatHost
+							chat={active.chat}
+							bind:slotEl={floatingChatSlotEl}
+							bind:expanded={floatingChatExpanded}
+							onStop={() => dispatch(active.id, { op: 'interrupt' })}
+							onRestoreSplit={() => tiles.maximized && applyTiles(toggleMaximize(tiles, tiles.maximized))}
+						/>
 					{/if}
 				</div>
 			</div>
@@ -2773,6 +2875,21 @@
 		padding: 24px;
 		color: var(--dim);
 		text-align: center;
+	}
+	.tui-connecting {
+		display: flex;
+		flex-direction: column;
+		align-items: center;
+		justify-content: center;
+		gap: 12px;
+		height: 100%;
+		padding: 24px;
+		color: var(--dim);
+		font-size: var(--fs-sm);
+		text-align: center;
+	}
+	.tui-connecting p {
+		margin: 0;
 	}
 	.pane-error code {
 		max-width: 560px;

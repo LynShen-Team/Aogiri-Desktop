@@ -1,5 +1,6 @@
 import { describe, it, expect, vi, afterEach } from 'vitest';
 import { ACK_BYTES, ACK_DELAY_MS, AckCounter, DaemonTerminal, decodeBase64, encodeBase64 } from './daemonTerminal';
+import { DaemonClient, type SocketLike } from './daemon';
 
 type Frame = Record<string, unknown>;
 
@@ -145,5 +146,47 @@ describe('base64', () => {
 	it('round-trips bytes that are not UTF-8', () => {
 		const bytes = new Uint8Array([0, 0xff, 0xfe, 0x80, 0x1b, 0x5b, 0xc3]);
 		expect(decodeBase64(encodeBase64(bytes))).toEqual(bytes);
+	});
+});
+
+describe('DaemonTerminal with real DaemonClient early-frame buffering', () => {
+	it('delivers term_output and term_exit arriving right after term_opened before onTerm subscribes', async () => {
+		const sent: Frame[] = [];
+		let sock!: SocketLike & { push: (f: Frame) => void };
+		const client = new DaemonClient(
+			async () => ({ url: 'ws://127.0.0.1:7788', token: 'tok' }),
+			() => {
+				const s = {
+					readyState: 1,
+					onopen: null,
+					onmessage: null as SocketLike['onmessage'],
+					onclose: null,
+					onerror: null,
+					send: (raw: string) => sent.push(JSON.parse(raw)),
+					close: () => {
+						s.readyState = 3;
+					},
+					push: (f: Frame) => s.onmessage?.({ data: JSON.stringify(f) })
+				};
+				sock = s;
+				queueMicrotask(() => s.push({ type: 'hello', protocol: 2, version: '0.13.1', features: ['term_attach'] }));
+				return s;
+			}
+		);
+		await client.connect();
+		const v = viewer();
+		const term = new DaemonTerminal(client, v);
+		const attaching = term.attach({ session: 's-1', cols: 80, rows: 24, force: true });
+		const reqId = sent.at(-1)?.id;
+		// Daemon replies term_opened, then immediately sends initial output + fast exit
+		// in the same tick BEFORE await request() resumes to call onTerm().
+		sock.push({ type: 'term_opened', id: reqId, term: 't-fast' });
+		sock.push({ type: 'term_output', term: 't-fast', data: b64(5) });
+		sock.push({ type: 'term_exit', term: 't-fast', code: 1 });
+		expect(await attaching).toBe('t-fast');
+		expect(v.log).toEqual(['out:5', 'exit:1']);
+		// Subsequent frames after synchronous exit are ignored (handler unsubscribed cleanly).
+		sock.push({ type: 'term_output', term: 't-fast', data: b64(9) });
+		expect(v.log).toEqual(['out:5', 'exit:1']);
 	});
 });

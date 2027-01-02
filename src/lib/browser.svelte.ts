@@ -44,6 +44,8 @@ class BrowserStore {
 	/** …and so does any floating layer (menu, popover, viewer, drop zone)
 	 *  over its area, while it is there (`overBrowser`). */
 	#covering = new Set<HTMLElement>();
+	/** All mounted `overBrowser` layers so layout/rect updates can re-check overlap. */
+	#tracked = new Set<HTMLElement>();
 	/** Where the native webview sits (window points), null while hidden: DOM
 	 *  overlays (corner notices) keep clear of it. */
 	shown = $state<Rect | null>(null);
@@ -68,8 +70,9 @@ class BrowserStore {
 	 *  the webview lazily once there's both a URL and visible bounds. */
 	async syncBounds(rect: Rect) {
 		this.#lastRect = rect;
+		this.#recheckTracked();
 		if (!this.created) {
-			if (this.pendingUrl && rect.w > 1 && rect.h > 1) {
+			if (this.pendingUrl && !this.suspended && rect.w > 1 && rect.h > 1) {
 				const url = this.pendingUrl;
 				this.pendingUrl = null;
 				try {
@@ -79,6 +82,8 @@ class BrowserStore {
 					this.loading = true;
 					this.#applied = rect;
 					this.shown = rect;
+					// A popover/modal may have appeared while browser_open was awaiting.
+					if (this.suspended) this.#apply({ x: 0, y: 0, w: 0, h: 0 });
 				} catch (e) {
 					this.#failed(url, e);
 				}
@@ -110,12 +115,21 @@ class BrowserStore {
 
 	/** A floating layer `el` was laid out at `rect` (CSS px; null: gone). */
 	cover(el: HTMLElement, rect: DOMRect | null) {
+		if (rect) this.#tracked.add(el);
+		else this.#tracked.delete(el);
+		this.#updateCover(el, rect);
+		this.#resuspend();
+	}
+
+	#updateCover(el: HTMLElement, rect: DOMRect | null) {
 		const r = this.#lastRect;
 		const z = prefs.zoom || 1;
 		// The webview's own place, in CSS px, against the layer's.
 		const over =
 			!!rect &&
 			!!r &&
+			r.w > 1 &&
+			r.h > 1 &&
 			rect.width > 0 &&
 			rect.height > 0 &&
 			rect.left < (r.x + r.w) / z &&
@@ -124,6 +138,18 @@ class BrowserStore {
 			rect.bottom > r.y / z;
 		if (over) this.#covering.add(el);
 		else this.#covering.delete(el);
+	}
+
+	#recheckTracked() {
+		if (!this.#tracked.size) return;
+		for (const el of [...this.#tracked]) {
+			if (!el.isConnected) {
+				this.#tracked.delete(el);
+				this.#covering.delete(el);
+			} else {
+				this.#updateCover(el, el.getBoundingClientRect());
+			}
+		}
 		this.#resuspend();
 	}
 
@@ -131,7 +157,10 @@ class BrowserStore {
 		const s = this.#modal || this.#covering.size > 0;
 		if (s === this.suspended) return;
 		this.suspended = s;
-		if (!this.created) return;
+		if (!this.created) {
+			if (!s && this.pendingUrl && this.#lastRect) void this.syncBounds(this.#lastRect);
+			return;
+		}
 		const r = s ? { x: 0, y: 0, w: 0, h: 0 } : this.#lastRect;
 		if (r) this.#apply(r);
 	}
@@ -208,6 +237,10 @@ export function overBrowser(node: HTMLElement) {
 	const check = () => browser.cover(node, node.isConnected ? node.getBoundingClientRect() : null);
 	const ro = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(check);
 	ro?.observe(node);
+	// Also watch style/class changes so anchored popovers that reposition after
+	// mount (e.g. `left`/`top`/`translate`) immediately re-evaluate overlap.
+	const mo = typeof MutationObserver === 'undefined' ? null : new MutationObserver(check);
+	mo?.observe(node, { attributes: true, attributeFilter: ['style', 'class'] });
 	// Placed after mount (anchored popovers measure themselves first).
 	const raf = requestAnimationFrame(check);
 	check();
@@ -215,6 +248,7 @@ export function overBrowser(node: HTMLElement) {
 		destroy() {
 			cancelAnimationFrame(raf);
 			ro?.disconnect();
+			mo?.disconnect();
 			browser.cover(node, null);
 		}
 	};

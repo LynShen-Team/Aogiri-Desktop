@@ -6,6 +6,7 @@
 	import type { Snippet } from 'svelte';
 	import XIcon from 'phosphor-svelte/lib/XIcon';
 	import { focusTrap } from '$lib/focusTrap';
+	import { overBrowser } from '$lib/browser.svelte';
 	import { t } from '$lib/i18n';
 	import { scrim, sheet } from './motion';
 	import { scrimClick } from './scrimClick';
@@ -92,6 +93,7 @@
 <div class="modal-root">
 <div
 	use:portal
+	use:overBrowser
 	class="scrim {placement}"
 	role="presentation"
 	in:scrim|global

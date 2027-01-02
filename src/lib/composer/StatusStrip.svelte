@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { overBrowser } from '$lib/browser.svelte';
 	// Status notices (retrying, compaction, engine warnings, stderr, restart
 	// and subagent notices), kept out of the conversation: a small bell on the
 	// strip under the composer, with a count of the ones not seen yet. Opening
@@ -60,7 +61,7 @@
 			{#if unread}<span class="badge">{unread > 99 ? '99+' : unread}</span>{/if}
 		</button>
 		{#if open}
-			<div class="panel" role="dialog" aria-label={t('chat.statusTitle')} transition:sheet={{ y: 6 }}>
+			<div use:overBrowser class="panel" role="dialog" aria-label={t('chat.statusTitle')} transition:sheet={{ y: 6 }}>
 				<div class="phead">
 					<span class="ptitle">{t('chat.statusTitle')} · {items.length}</span>
 					<button class="pclose" onclick={() => (open = false)} aria-label={t('common.close')}><XIcon size={13} /></button>

@@ -1,7 +1,7 @@
 import { Marked } from 'marked';
 import markedKatex from 'marked-katex-extension';
 import hljs from '$lib/hljs';
-import { t } from '$lib/i18n';
+import { getLocale, t } from '$lib/i18n';
 import { codeFileRef, fileHref, splitFileRefs, type FileRef } from '$lib/fileRefs';
 
 // One configured instance for the whole app. Configuring the shared `marked`
@@ -122,9 +122,41 @@ marked.use({
 	}
 });
 
+const MAX_ENTRIES = 400;
+const MAX_BYTES = 8 * 1024 * 1024;
+const renderCache = new Map<string, { html: string; bytes: number }>();
+let renderCacheBytes = 0;
+
+/** Clear the rendered-Markdown LRU cache (primarily for tests). */
+export function clearMarkdownCache(): void {
+	renderCache.clear();
+	renderCacheBytes = 0;
+}
+
 export function renderMarkdown(text: string): string {
+	// Include locale because code-block headers embed localized "Copy" button text.
+	const key = `${getLocale()}\0${text}`;
+	const hit = renderCache.get(key);
+	if (hit !== undefined) {
+		renderCache.delete(key);
+		renderCache.set(key, hit);
+		return hit.html;
+	}
 	// A table scrolls sideways in its own box when it is wider than the column.
-	return (marked.parse(text, { async: false }) as string)
+	const html = (marked.parse(text, { async: false }) as string)
 		.replace(/<table>/g, '<div class="table-wrap"><table>')
 		.replace(/<\/table>/g, '</table></div>');
+	const bytes = (key.length + html.length) * 2;
+	if (bytes <= MAX_BYTES) {
+		while (renderCache.size >= MAX_ENTRIES || renderCacheBytes + bytes > MAX_BYTES) {
+			const oldest = renderCache.keys().next().value;
+			if (oldest === undefined) break;
+			const evicted = renderCache.get(oldest)!;
+			renderCache.delete(oldest);
+			renderCacheBytes -= evicted.bytes;
+		}
+		renderCache.set(key, { html, bytes });
+		renderCacheBytes += bytes;
+	}
+	return html;
 }

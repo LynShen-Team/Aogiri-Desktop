@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { overBrowser } from '$lib/browser.svelte';
 	import FileIcon from 'phosphor-svelte/lib/FileIcon';
 	import FolderIcon from 'phosphor-svelte/lib/FolderIcon';
 	import { fuzzyPositions, type AtEntry } from '$lib/mention';
@@ -40,7 +41,7 @@
 	}
 </script>
 
-<div class="slash" id="composer-menu" role="listbox" aria-label={t('chat.atMenuLabel')}>
+<div use:overBrowser class="slash" id="composer-menu" role="listbox" aria-label={t('chat.atMenuLabel')}>
 	{#each matches as e, i (e.path)}
 		<button class="slash-item" id="cmp-opt-{i}" role="option" aria-selected={i === selected} class:sel={i === selected} onclick={() => onSelect(e)} onmouseenter={() => onHover(i)}>
 			{#if e.dir}<FolderIcon size={13} class="atfolder" />{:else}<FileIcon size={13} />{/if}

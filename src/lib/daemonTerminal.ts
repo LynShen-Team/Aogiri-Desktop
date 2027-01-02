@@ -158,7 +158,9 @@ export class DaemonTerminal {
 
 	#listen() {
 		const attach = this.#attaches;
-		this.#off = this.daemon.onTerm(this.term, (frame) => {
+		let active = true;
+		const off = this.daemon.onTerm(this.term, (frame) => {
+			if (!active) return;
 			if (frame.type === 'term_output') {
 				if (frame.replay === true && !this.#replayed) {
 					this.#replayed = true;
@@ -166,15 +168,25 @@ export class DaemonTerminal {
 				}
 				const bytes = decodeBase64(String(frame.data ?? ''));
 				this.viewer.output(bytes, () => {
-					if (this.#attaches === attach && this.#off) this.#ack?.wrote(bytes.length);
+					if (active && this.#attaches === attach) this.#ack?.wrote(bytes.length);
 				});
 			} else if (frame.type === 'term_exit') {
+				active = false;
 				this.dispose();
 				this.viewer.exit(typeof frame.code === 'number' ? frame.code : null);
 			} else if (frame.type === 'term_detached') {
+				active = false;
 				this.dispose();
 				this.viewer.detached(String(frame.reason ?? ''));
 			}
 		});
+		if (active) {
+			this.#off = () => {
+				active = false;
+				off();
+			};
+		} else {
+			off();
+		}
 	}
 }
