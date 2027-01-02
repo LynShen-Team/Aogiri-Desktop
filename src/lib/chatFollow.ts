@@ -107,6 +107,11 @@ export class ReaderInput {
 	get active(): boolean {
 		return this.#held || this.#now() - this.#keyAt < KEY_SCROLL_MS;
 	}
+	/** Clear any stale pointer/key scroll state after an explicit jump-to-bottom or send. */
+	reset = () => {
+		this.#held = false;
+		this.#keyAt = -Infinity;
+	};
 }
 
 export type ScrollMode = 'follow' | 'user';
@@ -227,6 +232,12 @@ export class ScrollOwner {
 		}
 
 		// Currently in 'follow' mode.
+		// If scrollTop did not move and no reader input is active, only content or
+		// viewport height changed (e.g. streaming growth or status line removal):
+		// never mistake that for the reader scrolling away.
+		if (top === prevTop && !byReader) {
+			return { cause: 'layout', mode: 'follow', repin: end - top > 1 };
+		}
 		const follows = followAfterScroll(view, top, prevTop, byReader, resized);
 		if (follows === false) {
 			this.mode = 'user';

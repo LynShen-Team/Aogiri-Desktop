@@ -2769,6 +2769,7 @@ try {
     // bubble loses its 发送中 line as the reply starts; the content shrinks
     // and grows in one go, and the scroll event of that came after the
     // growth, read as the reader's.)
+    await follow.evaluate(() => window.__shellChat.handle({ type: 'status', message: 'ready' }));
     await follow.locator('.composer [contenteditable]').first().click();
     await follow.keyboard.type('再跑一次');
     await follow.keyboard.press('Enter');
@@ -3392,9 +3393,14 @@ try {
   await expect(acctPage.getByText('未登录')).toHaveCount(0);
   await expect(acctPage.locator('#account-login')).toHaveCount(0);
   await expect(acctPage.locator('.acct-profile')).toContainText('Test user', {timeout:10000});
-  // The page: profile, then 套餐与余额 / 用量 / 更多 / 支持与条款 / 登录 as full-width
-  // groups; 重新登录 and 退出登录 are quiet rows at the bottom.
-  await expect(acctPage.locator('.sec h3')).toHaveText(['套餐与余额', '用量', '更多', '支持与条款', '登录']);
+  // The page: segmented sub-tabs (概览 / 授权设备 / 邀请奖励), profile header
+  // with compact 重新登录 / 退出登录 actions, 套餐与余额, compact 2-column
+  // 常用入口 grid, and inline support/legal footer links.
+  await expect(acctPage.locator('.acct-subtabs button')).toHaveText(['概览', '授权设备', '邀请奖励']);
+  await expect(acctPage.locator('.sec h3')).toHaveText(['套餐与余额']);
+  await expect(acctPage.locator('.quick-head')).toHaveText('常用入口');
+  await expect(acctPage.locator('.quick-grid .qcard')).toHaveCount(4);
+  await expect(acctPage.locator('.acct-foot-links')).toBeVisible();
   await expect(acctPage.locator('#set-account-noplan')).toContainText('没有套餐');
   await expect(acctPage.locator('#set-account-currency')).toContainText('显示货币');
   // 购买套餐 and 充值 open Settings → 套餐与充值 in the app, not the website.
@@ -3402,8 +3408,8 @@ try {
   await expect(openTab(acctPage)).toHaveText('套餐与用量');
   await acctPage.locator('.acct-foot').click();
   await expect(acctPage.locator('#set-account-noplan').getByRole('button',{name:'购买套餐'})).toBeVisible();
-  await expect(acctPage.locator('.acct-profile').getByRole('button',{name:'退出登录'})).toHaveCount(0);
-  await expect(acctPage.getByRole('button',{name:'退出登录',exact:true})).toBeVisible();
+  await expect(acctPage.locator('.acct-profile').getByRole('button',{name:'重新登录'})).toBeVisible();
+  await expect(acctPage.locator('.acct-profile').getByRole('button',{name:'退出登录'})).toBeVisible();
   const widths = await acctPage.locator('.sec .body').evaluateAll((els) => els.map((el) => Math.round(el.getBoundingClientRect().width)));
   assert.equal(new Set(widths).size, 1, `the groups have different widths: ${widths}`);
   await acctPage.reload();

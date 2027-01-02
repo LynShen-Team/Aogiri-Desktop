@@ -1665,12 +1665,14 @@
 	async function scrollToEnd(force = false) {
 		await tick();
 		if (scroller && (scrollOwner.following || force)) {
+			if (force) reader.reset();
 			scrollOwner.followNow();
 			pin();
 			atBottom = true;
 		}
 	}
 	function jumpToBottom() {
+		reader.reset();
 		scrollOwner.followNow();
 		atBottom = true;
 		scrollToEnd(true);
