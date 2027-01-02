@@ -47,8 +47,24 @@
 	const unset = $derived(shown < 0);
 	const pct = (i: number) => (efforts.length > 1 ? (i / last) * 100 : 0);
 	// The labels span the pill; the stops sit 12px in from its ends.
+	let ticksEl = $state<HTMLDivElement>();
 	let ticksWidth = $state(0);
 	let labelWidths = $state<number[]>([]);
+	// Re-read label widths synchronously when selection/efforts change so
+	// `.tick.on`'s heavier font-weight never leaves the last label 1px past
+	// the pill waiting for `bind:offsetWidth`'s async ResizeObserver tick.
+	$effect(() => {
+		shown;
+		efforts;
+		ticksWidth;
+		if (!ticksEl) return;
+		const next = Array.from(ticksEl.children, (el) => (el as HTMLElement).offsetWidth);
+		untrack(() => {
+			if (next.length !== labelWidths.length || next.some((w, i) => w !== labelWidths[i])) {
+				labelWidths = next;
+			}
+		});
+	});
 	const ticks = $derived(tickLayout(efforts.map((_, i) => labelWidths[i] ?? 0), ticksWidth, shown, 12));
 
 	function commit(i: number) {
@@ -115,7 +131,7 @@
 		{#if !unset}<span class="thumb" style:left="{pct(shown)}%"></span>{/if}
 	</div>
 </div>
-<div class="ticks" aria-hidden="true" bind:clientWidth={ticksWidth}>
+<div class="ticks" aria-hidden="true" bind:this={ticksEl} bind:clientWidth={ticksWidth}>
 	{#each efforts as e, i (e)}
 		<span
 			class="tick"

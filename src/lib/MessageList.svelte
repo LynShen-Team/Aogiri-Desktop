@@ -64,7 +64,6 @@
 	import {
 		OVERSCAN_ROWS,
 		computeVirtualWindow,
-		reasoningPreviewLine,
 		splitConversationTimelineLiveTail
 	} from '$lib/timelineSplit';
 
@@ -573,11 +572,11 @@
 		return { length: text.length, read: liveRead(m, text) };
 	}
 
-	/** Latest non-empty trimmed single line of streaming reasoning for the
-	 *  in-place single-line preview. */
+	/** The end of streaming reasoning as one line: enough to overflow the
+	 *  widest pane, so the line always ends at the newest word. */
 	function reasoningTail(m: Msg): string {
 		const { length, read } = shownText(m);
-		return reasoningPreviewLine(read(Math.max(0, length - 400), length));
+		return read(Math.max(0, length - 240), length).replace(/\s+/g, ' ').trimStart();
 	}
 
 	// Incremental streaming markdown: render completed blocks as markdown (each
@@ -1152,9 +1151,9 @@
 			</span>
 			<span class="rchev"><CaretRightIcon size={13} /></span>
 		</button>
-		{#if m.collapsed && liveReason && tail}
+		{#if m.collapsed && liveReason}
 			<!-- Single-line in-place live preview while streaming; click to expand. -->
-			<button class="reason-line" onclick={() => (m.collapsed = false)} aria-label={t('chat.reasoningExpand')} title={tail}
+			<button class="reason-line" onclick={() => (m.collapsed = false)} aria-label={t('chat.reasoningExpand')} title={tail || undefined}
 				><span>{tail}</span></button
 			>
 		{/if}
@@ -1881,13 +1880,13 @@
 		gap: 4px;
 		margin: 4px 0 0 20px;
 	}
-	/* Sleek single-line in-place preview for streaming reasoning with subtle
-	   horizontal fade mask so long thoughts never flood the viewport. */
+	/* Sleek single-line in-place preview for streaming reasoning anchored at
+	   its newest words with a soft left fade mask. */
 	.reason-line {
 		flex: 1;
 		min-width: 0;
 		display: flex;
-		justify-content: flex-start;
+		justify-content: flex-end;
 		overflow: hidden;
 		padding: 2px 0;
 		border: none;
@@ -1899,8 +1898,8 @@
 		white-space: nowrap;
 		text-align: left;
 		cursor: pointer;
-		-webkit-mask-image: linear-gradient(to right, #000 0%, #000 calc(100% - 36px), transparent 100%);
-		mask-image: linear-gradient(to right, #000 0%, #000 calc(100% - 36px), transparent 100%);
+		-webkit-mask-image: linear-gradient(to right, transparent, #000 56px);
+		mask-image: linear-gradient(to right, transparent, #000 56px);
 		animation: reason-line-in var(--t-med) var(--ease-out);
 	}
 	.reason-line > span {

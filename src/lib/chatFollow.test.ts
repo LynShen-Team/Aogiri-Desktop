@@ -199,4 +199,17 @@ describe('ScrollOwner', () => {
 		owner.followNow();
 		expect(owner.following).toBe(true);
 	});
+
+	it('stays in follow mode and requests repin when scrollHeight grows while scrollTop stays unchanged', () => {
+		const owner = new ScrollOwner();
+		owner.beginProgrammatic(800, view(1300));
+		owner.onScroll(view(1300), 800, false);
+		// Streaming grows scrollHeight by +81px without user scrolling (top stays 800).
+		expect(owner.onScroll(view(1381), 800, false)).toEqual({
+			cause: 'layout',
+			mode: 'follow',
+			repin: true
+		});
+		expect(owner.following).toBe(true);
+	});
 });
