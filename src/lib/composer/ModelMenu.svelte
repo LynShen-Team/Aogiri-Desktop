@@ -27,7 +27,6 @@
 	import { readConfig, writeConfig, type LynShenGroup } from '$lib/protocol';
 	import { toast } from '$lib/ui/toast.svelte';
 	import { modelSetup } from '$lib/modelSetupState.svelte';
-	import EggIcon from 'phosphor-svelte/lib/EggIcon';
 	import { egg } from '$lib/cyberEgg/store.svelte';
 	import { wan } from '$lib/cyberEgg/format';
 	import { eggCommand, eggRoutable } from '$lib/cyberEgg/route';
@@ -102,7 +101,7 @@
 	let popTop = $state<number | null>(null);
 	let popBottom = $state<number | null>(null);
 	let popLeft = $state(0);
-	let popMaxHeight = $state(460);
+	let popMaxHeight = $state(480);
 	function position() {
 		if (!anchor || !popEl) return;
 		const r = anchor.getBoundingClientRect();
@@ -113,7 +112,7 @@
 			placement = spaceAbove >= 220 || spaceAbove >= spaceBelow ? 'above' : 'below';
 		}
 		const avail = placement === 'above' ? spaceAbove : spaceBelow;
-		popMaxHeight = Math.min(396, Math.max(180, Math.floor(avail)));
+		popMaxHeight = Math.min(480, Math.max(220, Math.floor(avail)));
 		popLeft = Math.min(Math.max(r.right - popEl.offsetWidth, margin), window.innerWidth - popEl.offsetWidth - margin);
 		if (placement === 'above') {
 			popBottom = Math.round(window.innerHeight - r.top + 8);
@@ -280,32 +279,24 @@
 	style:max-height="{popMaxHeight}px"
 >
 	{#if page === 'main'}
-		{#if eggShown}
-			<section class="egg" role="group" aria-label={t('egg.picker.group')}>
-				<div class="egg-head">
-					<span>{t('egg.picker.group')}</span>
-					<span class="egg-left">{t('egg.picker.left', { n: wan(egg.remaining) })}</span>
-				</div>
-				{#each egg.models as m (m)}
-					<button class="pop-row two" class:sel={eggModel === m} disabled={!!eggBlocked && eggModel !== m} onclick={() => onSelect(eggCommand(m))}>
-						<span class="pop-ico"><EggIcon size={16} /></span>
-						<span class="pop-txt">
-							<span class="pop-label">{m}</span>
-							<span class="pop-desc">{eggBlocked && eggModel !== m ? eggBlocked : t('egg.picker.desc')}</span>
-						</span>
-						<span class="pop-check" class:off={eggModel !== m}><CheckIcon size={16} /></span>
-					</button>
-				{/each}
-			</section>
-		{/if}
 		<section class="current">
-			{#if eggShown}<div class="egg-head">LynShen</div>{/if}
 			{#if canPickModel && (chat.backendId !== 'acp' || items.length > 0)}
 				<QuickSwitcher
 					{items}
 					{trial}
 					{facts}
 					unified
+					egg={eggShown
+						? {
+								label: t('egg.picker.group'),
+								remaining: t('egg.picker.left', { n: wan(egg.remaining) }),
+								desc: t('egg.picker.desc'),
+								blocked: eggBlocked,
+								models: egg.models,
+								activeModel: eggModel,
+								onPick: (m) => onSelect(eggCommand(m))
+							}
+						: undefined}
 					onPick={pickItem}
 					onPickRoute={pickRoute}
 					onRoutes={routesOf}
@@ -469,25 +460,6 @@
 		color: var(--dim2);
 		font-size: var(--fs-xs);
 		line-height: 1.5;
-	}
-	.egg-head {
-		display: flex;
-		justify-content: space-between;
-		gap: 8px;
-		padding: 4px 8px 4px;
-		font-size: var(--fs-xs);
-		color: var(--dim);
-	}
-	.egg-left {
-		font-family: var(--font-mono);
-		font-variant-numeric: tabular-nums;
-	}
-	.egg .pop-row.sel {
-		background: var(--surface2);
-	}
-	.egg .pop-row:disabled {
-		opacity: 0.45;
-		cursor: default;
 	}
 	.mhead {
 		display: flex;

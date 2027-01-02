@@ -8,6 +8,7 @@ import { browseLines, browseSections, foldFamily, openAtFirst, quickList, search
 import { cheapKeys, searchModels } from './search';
 import { fmtAmount, priceText } from './price';
 import { factsOf, outsidePlan, shortFactsOf } from './facts';
+import { compareImageModelsNewestFirst } from './derive';
 import type { PickItem } from './catalog';
 
 const catalog = parseCatalog(SAMPLE_CATALOG)!;
@@ -480,5 +481,23 @@ describe('the plan in the facts', () => {
 		const first = (rows: ReturnType<typeof quickList>) => rows.find((r) => r.section === 'recommended')!.item.id;
 		expect(items.find((i) => i.id === first(onPlan))?.inPlan).toBe(true);
 		expect(first(onBalance)).toBe('auto');
+	});
+	it('sorts image models newest version first, preferring gpt-image and flare on tie', () => {
+		const sorted = [
+			'gpt-image-2',
+			'gpt-image-2.5-sunburst',
+			'gpt-image-2.5-flare',
+			'seedream-5.0-pro',
+			'gpt-image-2.6-sunburst',
+			'gpt-image-2.6-flare'
+		].sort(compareImageModelsNewestFirst);
+		expect(sorted).toEqual([
+			'seedream-5.0-pro',
+			'gpt-image-2.6-flare',
+			'gpt-image-2.6-sunburst',
+			'gpt-image-2.5-flare',
+			'gpt-image-2.5-sunburst',
+			'gpt-image-2'
+		]);
 	});
 });

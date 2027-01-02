@@ -127,6 +127,25 @@ describe('pickedMonoizeModels', () => {
 		expect(patch.image_model).toBe('gpt-image-2');
 		expect(patch.model).toBe('glm-5.3');
 	});
+
+	it('keeps live image models available even when lynshen_models only selects chat models', () => {
+		const models = monoizeEntries([
+			{ id: 'glm-5.3', groups: ['国模'] },
+			{ id: 'gpt-image-2.5-flare', groups: ['生图'] },
+			{ id: 'gpt-image-2.6-flare', groups: ['生图'] }
+		]);
+		const patch = pickedMonoizeModels(models, {
+			provider: 'monoize',
+			model: 'glm-5.3',
+			lynshen_models: [{ name: 'glm-5.3' }],
+			lynshen_models_seen: ['glm-5.3', 'gpt-image-2.5-flare', 'gpt-image-2.6-flare']
+		});
+		expect((patch.models as { name: string }[]).map((m) => m.name)).toEqual([
+			'glm-5.3',
+			'gpt-image-2.5-flare',
+			'gpt-image-2.6-flare'
+		]);
+	});
 });
 
 describe('saved gateway picks', () => {

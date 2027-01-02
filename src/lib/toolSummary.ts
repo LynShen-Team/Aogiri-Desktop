@@ -101,6 +101,45 @@ const LOCAL_VERBS: Record<string, string> = {
 	propose_schedule: 'chat.appTools.propose'
 };
 
+export interface ToolIntegration {
+	id: string;
+	name: string;
+	action: string;
+}
+
+function prettifyIntegrationLabel(raw: string): string {
+	return raw
+		.replace(/[-_]+/g, ' ')
+		.trim()
+		.replace(/\b\w/g, (ch) => ch.toUpperCase());
+}
+
+/** Recognizes `generate_image` and MCP tools as integration calls so the UI
+ *  can render the nested "已使用 <Integration> 集成" -> "<Action>" card. */
+export function toolIntegration(name: string, parsed: Record<string, unknown> | null): ToolIntegration | null {
+	if (name === 'generate_image') {
+		const id = str(parsed?.integration).trim() || 'lynshen-imagegen';
+		const label = id === 'lynshen-imagegen' ? 'LynShen Imagegen' : prettifyIntegrationLabel(id);
+		return { id, name: label, action: 'Generate image' };
+	}
+	if (name.startsWith('mcp__')) {
+		const rest = name.slice(5);
+		const sep = rest.indexOf('__');
+		if (sep > 0) {
+			const server = rest.slice(0, sep);
+			const action = rest.slice(sep + 2);
+			return { id: server, name: prettifyIntegrationLabel(server), action: prettifyIntegrationLabel(action) };
+		}
+	}
+	const dot = name.indexOf('.');
+	if (dot > 0 && dot < name.length - 1 && !name.includes(' ')) {
+		const server = name.slice(0, dot);
+		const action = name.slice(dot + 1);
+		return { id: server, name: prettifyIntegrationLabel(server), action: prettifyIntegrationLabel(action) };
+	}
+	return null;
+}
+
 export const toolVerb = (name: string) => (LOCAL_VERBS[name] ? t(LOCAL_VERBS[name]) : (VERBS[name] ?? name));
 
 export function toolIcon(name: string): typeof WrenchIcon {

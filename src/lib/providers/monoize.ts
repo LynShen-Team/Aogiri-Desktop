@@ -223,7 +223,11 @@ export function pickedMonoizeModels(
 	if (Object.keys(keptPins).length !== Object.keys(pins).length) patch.monoize_providers = keptPins;
 	if (cfg.provider === 'monoize') {
 		const routable = picked.filter((m) => live.has(String(m.name)));
-		const shown = routable.length ? routable.map((m) => live.get(String(m.name))!) : models;
+		const baseShown = routable.length ? routable.map((m) => live.get(String(m.name))!) : models;
+		// Keep live image-generation models visible to the engine even when
+		// `lynshen_models` only selected chat models, so auto-pick finds the newest.
+		const liveImages = models.filter((m) => isImageModel(m.name) && !baseShown.some((s) => s.name === m.name));
+		const shown = liveImages.length ? [...baseShown, ...liveImages] : baseShown;
 		patch.models = shown;
 		// An image model cannot chat: one left as the chat model draws images
 		// instead, and the chat takes a model that can: the plan's

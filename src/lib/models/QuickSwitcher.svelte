@@ -5,6 +5,17 @@
 		label: string;
 		active: boolean;
 	}
+
+	/** Optional 赛博鸡蛋 tab shown inside the unified model switcher. */
+	export interface EggPickerData {
+		label: string;
+		remaining: string;
+		desc: string;
+		blocked: string;
+		models: string[];
+		activeModel: string | null;
+		onPick: (model: string) => void;
+	}
 </script>
 
 <script lang="ts">
@@ -18,6 +29,7 @@
 	import MagnifyingGlassIcon from 'phosphor-svelte/lib/MagnifyingGlassIcon';
 	import CaretDownIcon from 'phosphor-svelte/lib/CaretDownIcon';
 	import PushPinIcon from 'phosphor-svelte/lib/PushPinIcon';
+	import EggIcon from 'phosphor-svelte/lib/EggIcon';
 	import SquaresFourIcon from 'phosphor-svelte/lib/SquaresFourIcon';
 	import CaretRightIcon from 'phosphor-svelte/lib/CaretRightIcon';
 	import Vendor from '$lib/Vendor.svelte';
@@ -30,7 +42,7 @@
 	import { modelPicks } from './picks.svelte';
 	import { browseLines, browseSections, quickList, searchSections, type BrowseLine, type QuickSection } from './rank';
 
-	type TabId = 'common' | 'plan' | 'all';
+	type TabId = 'common' | 'plan' | 'all' | 'egg';
 
 	let {
 		items,
@@ -40,6 +52,7 @@
 		limit = 8,
 		autofocus = true,
 		unified = false,
+		egg,
 		onPick,
 		onPickRoute,
 		onExtra,
@@ -55,6 +68,8 @@
 		autofocus?: boolean;
 		/** Single-popover mode (used by ModelMenu): search, tabs, and channel switching stay inline. */
 		unified?: boolean;
+		/** Optional 赛博鸡蛋 tab kept inline with the model tabs instead of pinning above the list. */
+		egg?: EggPickerData;
 		onPick: (item: PickItem) => void;
 		onPickRoute?: (item: PickItem, command: string) => void;
 		onExtra?: (value: string) => void;
@@ -95,6 +110,17 @@
 		};
 	});
 	let tab = $state<TabId>('common');
+	let eggSynced = false;
+	$effect(() => {
+		if (!egg && tab === 'egg') {
+			tab = 'common';
+			return;
+		}
+		if (!eggSynced && egg) {
+			eggSynced = true;
+			if (egg.activeModel) tab = 'egg';
+		}
+	});
 	let openFamilies = $state<Set<string>>(new Set());
 
 	const hasPlanTab = $derived(facts.bucket !== 'balance' && items.some((i) => i.inPlan));
@@ -142,7 +168,7 @@
 	let composing = false;
 	let leaving = false;
 	let query = $state('');
-	const showTabs = $derived(unified && !query.trim() && (items.length > 8 || hasPlanTab));
+	const showTabs = $derived(unified && !query.trim() && (items.length > 8 || hasPlanTab || !!egg));
 
 	// Legacy compact QuickSwitcher mode (for Settings ModelPicker).
 	const rows = $derived(
@@ -478,12 +504,54 @@
 			<button type="button" role="tab" class="tab" class:on={tab === 'all'} aria-selected={tab === 'all'} onclick={() => { tab = 'all'; moved = false; sel = 0; }}>
 				{t('models.tabAll')}
 			</button>
+			{#if egg}
+				<button
+					type="button"
+					role="tab"
+					class="tab tab-egg"
+					class:on={tab === 'egg'}
+					class:active-egg={!!egg.activeModel}
+					aria-selected={tab === 'egg'}
+					onclick={() => {
+						tab = 'egg';
+						moved = false;
+						sel = 0;
+					}}
+				>
+					<EggIcon size={12} />
+					<span>{egg.label}</span>
+					{#if egg.activeModel}<span class="egg-dot" aria-hidden="true"></span>{/if}
+				</button>
+			{/if}
 		</div>
 	{/if}
 
 	<div class="lb" role="listbox" id={`${uid}-list`} aria-label={t('models.choose')}>
 		<div class="list" bind:this={listEl}>
-			{#if unified}
+			{#if unified && !query.trim() && tab === 'egg' && egg}
+				<div class="egg-bar">
+					<span class="egg-desc">{egg.blocked || egg.desc}</span>
+					<span class="egg-left">{egg.remaining}</span>
+				</div>
+				{#each egg.models as m (m)}
+					{@const active = egg.activeModel === m}
+					{@const disabled = !!egg.blocked && !active}
+					<button
+						type="button"
+						class="egg-row"
+						class:sel={active}
+						role="option"
+						aria-selected={active}
+						{disabled}
+						onclick={() => egg.onPick(m)}
+					>
+						<span class="uico"><EggIcon size={15} /></span>
+						<span class="uname">{m}</span>
+						{#if disabled}<span class="ufacet muted">{egg.blocked}</span>{/if}
+						<span class="uchk" class:off={!active}><CheckIcon size={15} /></span>
+					</button>
+				{/each}
+			{:else if unified}
 				{#each unifiedLines as line (line.key)}
 					{#if line.kind === 'vendor'}
 						{#if showVendorHeads}
@@ -840,6 +908,66 @@
 		background: var(--surface2);
 		color: var(--text);
 		font-weight: 500;
+	}
+	.tab-egg {
+		display: inline-flex;
+		align-items: center;
+		gap: 4px;
+		margin-left: auto;
+	}
+	.tab-egg.active-egg {
+		color: var(--text);
+	}
+	.egg-dot {
+		width: 5px;
+		height: 5px;
+		border-radius: var(--r-full);
+		background: var(--accent);
+		flex-shrink: 0;
+	}
+	.egg-bar {
+		display: flex;
+		align-items: center;
+		justify-content: space-between;
+		gap: 8px;
+		padding: 6px 10px 4px;
+		font-size: var(--fs-xs);
+		color: var(--dim2);
+	}
+	.egg-desc {
+		min-width: 0;
+		overflow: hidden;
+		text-overflow: ellipsis;
+		white-space: nowrap;
+	}
+	.egg-left {
+		flex-shrink: 0;
+		font-family: var(--font-mono);
+		font-variant-numeric: tabular-nums;
+		color: var(--dim);
+	}
+	.egg-row {
+		display: flex;
+		align-items: center;
+		gap: 8px;
+		width: 100%;
+		min-height: 36px;
+		padding: 0 8px 0 10px;
+		border: none;
+		border-radius: var(--r-sm);
+		background: none;
+		color: var(--text);
+		font: inherit;
+		text-align: left;
+		cursor: pointer;
+	}
+	.egg-row:hover:not(:disabled),
+	.egg-row.sel {
+		background: var(--surface2);
+	}
+	.egg-row:disabled {
+		opacity: 0.45;
+		cursor: default;
 	}
 	.lb {
 		display: flex;
