@@ -72,7 +72,8 @@
 		type MonoizeUser,
 		type MonoizeMarketplaceModel
 	} from '$lib/protocol';
-	import { monoizeEntries } from '$lib/providers/monoize';
+	import { monoizeEntries, isImageModel } from '$lib/providers/monoize';
+	import { compareImageModelsNewestFirst } from '$lib/models/derive';
 	import { squareRows } from '$lib/settings/squareRows';
 	import { account } from '$lib/accountSession.svelte';
 	import { dispatch } from '$lib/backends/router';
@@ -571,8 +572,45 @@
 	 *  set stays listed even when it would not be. Empty for the title model
 	 *  = the main model (the engine's `Config::title`). */
 	const chatItems = (value: string) => providerItems(value).filter((i) => !i.drawsImages || i.active);
-	// Empty = the engine picks the first model named like an image model.
-	const imageItems = $derived(providerItems(cfg.image_model ?? '').filter((i) => i.drawsImages || i.active));
+	// Build image options across all usable providers (always including live
+	// gateway `monoize` models even when chat models are filtered), newest first.
+	const imageOptions = $derived.by(() => {
+		const seen = new Map<string, { provider: string; providerName?: string; name: string; display_name?: string | null; context_window?: number; reasoning_efforts?: string[]; input_modalities?: string[] }>();
+		const push = (providerId: string, providerLabel: string | undefined, m: ModelCfg) => {
+			const key = `${providerId}::${m.name}`;
+			if (!seen.has(key)) {
+				seen.set(key, {
+					provider: providerId,
+					providerName: providerLabel,
+					name: m.name,
+					display_name: m.display_name,
+					context_window: m.context_window,
+					reasoning_efforts: modelEfforts(m),
+					input_modalities: (m as { input_modalities?: string[] }).input_modalities
+				});
+			}
+		};
+		for (const m of models) {
+			push(cfg.provider ?? '', undefined, m);
+		}
+		for (const p of allProviders.filter((p) => usable(p))) {
+			const label = p.id === 'lynshen' || p.id === 'monoize' ? t('settings.behavior.groupLynShen') : p.name || p.id;
+			for (const m of p.models) push(p.id, label, m);
+		}
+		return [...seen.values()];
+	});
+	// Empty = the engine picks the newest model named like an image model.
+	const imageItems = $derived(
+		itemsFromOptions(imageOptions, cfg.image_model ?? '', gatewayCatalog.lookup)
+			.filter((i) => i.drawsImages || i.active)
+			.sort((a, b) => compareImageModelsNewestFirst(a.id, b.id))
+	);
+	const newestImageModelId = $derived(imageItems.find((i) => i.drawsImages)?.id ?? '');
+	const imageAutoLabel = $derived(
+		newestImageModelId
+			? t('settings.behavior.imageModelAutoLatest', { name: newestImageModelId })
+			: t('settings.behavior.imageModelAuto')
+	);
 	const effortOpts = $derived(efforts.map((e) => ({ value: e, label: cap(e) })));
 	// All providers' models in one list (provider-qualified), so the default-model
 	// picker isn't limited to whichever provider is currently the default.
@@ -921,6 +959,7 @@
 	let monoizeBal = $state<DeepseekBalance | null>(null);
 	const monoizeTotal = $derived(monoizeBal?.balance_infos?.[0] ?? null);
 	let monoizeModelsMsg = $state('');
+	let refreshingImageModels = $state(false);
 	function loadBalances() {
 		if (keyed.includes('lynshen')) fetchAccountInfo().then((a) => (lynshenBal = a)).catch(() => (lynshenBal = null));
 		else lynshenBal = null;
@@ -935,8 +974,12 @@
 	// matches and adding new ids as name-only models.
 	async function refreshMonoizeModels() {
 		monoizeModelsMsg = t('settings.account.refreshing');
+		refreshingImageModels = true;
 		try {
-			const list = await fetchMonoizeModels();
+			const [list] = await Promise.all([
+				fetchMonoizeModels(),
+				gatewayCatalog.refresh().catch(() => null)
+			]);
 			const entry = custom.find((c) => c.id === 'monoize');
 			if (!entry) {
 				monoizeModelsMsg = t('settings.account.refreshNeedProvider');
@@ -947,11 +990,18 @@
 			entry.models = monoizeEntries(list, entry.models, gatewayCatalog.lookup);
 			custom = [...custom];
 			persistCustom();
-			if (cfg.provider === 'monoize') cfg.models = entry.models;
+			if (cfg.provider === 'monoize') {
+				const current = Array.isArray(cfg.models) ? (cfg.models as ModelCfg[]) : [];
+				const liveImages = entry.models.filter((m) => isImageModel(m.name));
+				const keptChat = current.filter((m) => !isImageModel(m.name));
+				cfg.models = liveImages.length ? [...keptChat, ...liveImages] : entry.models;
+			}
 			onAuthChange?.();
 			monoizeModelsMsg = t('settings.account.refreshed', { count: entry.models.length });
 		} catch (e) {
 			monoizeModelsMsg = String(e);
+		} finally {
+			refreshingImageModels = false;
 		}
 	}
 
@@ -1517,15 +1567,29 @@
 										</div>
 									</SettingsRow>
 									<SettingsRow id="image-model" title={t('settings.behavior.imageModel')} description={t('settings.behavior.imageModelHint')}>
-										<div class="w-model">
-											<ModelPicker
-												items={imageItems}
-												value={cfg.image_model ?? ''}
-												extras={[{ value: '', label: t('settings.behavior.imageModelAuto'), active: false }]}
-												label={t('settings.behavior.imageModel')}
-												remember={false}
-												onChange={(v) => (cfg.image_model = v)}
-											/>
+										<div class="img-model-ctrl">
+											<div class="w-model">
+												<ModelPicker
+													items={imageItems}
+													value={cfg.image_model ?? ''}
+													extras={[{ value: '', label: imageAutoLabel, active: false }]}
+													label={t('settings.behavior.imageModel')}
+													remember={false}
+													onChange={(v) => (cfg.image_model = v)}
+												/>
+											</div>
+											{#if keyed.includes('monoize')}
+												<button
+													type="button"
+													class="img-refresh-btn"
+													title={t('settings.behavior.imageModelRefresh')}
+													aria-label={t('settings.behavior.imageModelRefresh')}
+													disabled={refreshingImageModels}
+													onclick={() => void refreshMonoizeModels()}
+												>
+													<ArrowsClockwiseIcon size={14} class={refreshingImageModels ? 'spin' : ''} />
+												</button>
+											{/if}
 										</div>
 									</SettingsRow>
 								</SettingsSection>
@@ -2475,6 +2539,38 @@
 		margin: 0;
 		font-size: var(--fs-xs);
 		color: var(--dim);
+	}
+	.img-model-ctrl {
+		display: inline-flex;
+		align-items: center;
+		gap: 8px;
+	}
+	.img-refresh-btn {
+		display: inline-flex;
+		align-items: center;
+		justify-content: center;
+		width: 30px;
+		height: 30px;
+		padding: 0;
+		border-radius: var(--r-md);
+		border: 1px solid var(--border);
+		background: var(--surface);
+		color: var(--dim);
+		cursor: pointer;
+		flex-shrink: 0;
+		transition:
+			color var(--t-fast) var(--ease-base),
+			background var(--t-fast) var(--ease-base),
+			border-color var(--t-fast) var(--ease-base);
+	}
+	.img-refresh-btn:hover:not(:disabled) {
+		color: var(--text);
+		background: var(--surface2);
+		border-color: var(--border-strong, var(--border));
+	}
+	.img-refresh-btn:disabled {
+		opacity: 0.6;
+		cursor: wait;
 	}
 	.square {
 		display: flex;

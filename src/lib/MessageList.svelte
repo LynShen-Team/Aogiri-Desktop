@@ -12,6 +12,7 @@
 	import ReasoningBody from '$lib/ReasoningBody.svelte';
 	import Collapse from '$lib/ui/Collapse.svelte';
 	import ToolCard from '$lib/ToolCard.svelte';
+	import IntegrationToolCard from '$lib/IntegrationToolCard.svelte';
 	import SubagentCard from '$lib/agents/SubagentCard.svelte';
 	import AttemptGroupCard from '$lib/agents/AttemptGroupCard.svelte';
 	import AgentMessageLine from '$lib/agents/AgentMessageLine.svelte';
@@ -31,7 +32,7 @@
 	import { parseDelivery } from '$lib/delivery';
 	import { sendCardProps, sendCardView, type SessionMessageView } from '$lib/sessions/sessionMessage';
 	import { ReplyStream, finishedBlocks, type Block } from '$lib/streamBlocks';
-	import { diffStat, editedPaths, isEdit, parseToolOutput, toolFailed, toolIcon, toolKind, toolTarget, toolVerb } from '$lib/toolSummary';
+	import { diffStat, editedPaths, isEdit, parseToolOutput, toolFailed, toolIcon, toolIntegration, toolKind, toolTarget, toolVerb } from '$lib/toolSummary';
 	import DiffStat from '$lib/DiffStat.svelte';
 	import ToolTime from '$lib/ToolTime.svelte';
 	import RunLight from '$lib/ui/RunLight.svelte';
@@ -676,9 +677,9 @@
 		};
 		for (const m of messages) {
 			if (!contentful(m)) continue;
-			// A message to another conversation keeps a row of its own: its
-			// state changes after the run.
-			if (m.kind === 'tool' && !isAgentCall(m) && m.name !== 'send_to_session') {
+			// A message to another conversation or an integration call (like
+			// generate_image / MCP) keeps a card of its own.
+			if (m.kind === 'tool' && !isAgentCall(m) && m.name !== 'send_to_session' && !toolIntegration(m.name, parseToolOutput(m.output))) {
 				run.push(...thoughts, m);
 				thoughts = [];
 				calls++;
@@ -1034,6 +1035,9 @@
 			{:else if m.name === 'send_to_session'}
 				{@const card = sendCardProps(sendCardView(m, sendOf?.(m.callId)), m.isError)}
 				<ToolCard name={m.name} output={m.output} running={m.running} isError={m.isError} subagent={m.subagent} heading={card.heading} badge={card.badge} sections={card.sections} startedAt={m.startedAt} endedAt={m.endedAt} named={m.target} />
+			{:else if toolIntegration(m.name, parseToolOutput(m.output))}
+				{@const ig = toolIntegration(m.name, parseToolOutput(m.output))!}
+				<IntegrationToolCard name={m.name} output={m.output} args={m.args} running={m.running} isError={m.isError} integration={ig} startedAt={m.startedAt} endedAt={m.endedAt} reveal={reveal(m)} {root} {loadImage} onFile={onFile ? (href) => onFile(href) : undefined} />
 			{:else}
 				<ToolCard name={m.name} output={m.output} running={m.running} isError={m.isError} subagent={m.subagent} trace={traceOf?.(m) ?? undefined} reveal={reveal(m)} startedAt={m.startedAt} endedAt={m.endedAt} named={m.target} onFile={onFile ? (href) => onFile(href) : undefined} />
 			{/if}

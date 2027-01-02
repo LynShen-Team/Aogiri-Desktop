@@ -225,6 +225,19 @@ export function compareVersion(a: { version: number[]; date?: string }, b: { ver
 /** A model that draws images and cannot chat (gpt-image-2, seedream, imagen). */
 export const drawsImages = (id: string) => /image|imagen|dall-e|seedream|cogview|imagine|midjourney|flux/i.test(bareId(id));
 
+/** Compares image models newest version first, preferring `gpt-image` and `flare` on tie. */
+export function compareImageModelsNewestFirst(a: string, b: string): number {
+	const v = -compareVersion(parseId(a), parseId(b));
+	if (v) return v;
+	const la = a.toLowerCase();
+	const lb = b.toLowerCase();
+	const gptDiff = Number(!la.includes('gpt-image')) - Number(!lb.includes('gpt-image'));
+	if (gptDiff) return gptDiff;
+	const flareDiff = Number(!la.includes('flare')) - Number(!lb.includes('flare'));
+	if (flareDiff) return flareDiff;
+	return la.localeCompare(lb);
+}
+
 /** Small, fast models: "便宜" in a search when no price is known. */
 export const looksCheap = (id: string) => /(^|[-_.])(flash|mini|lite|nano|haiku|air|turbo|small|tiny|instant)([-_.]|$)/i.test(bareId(id));
 

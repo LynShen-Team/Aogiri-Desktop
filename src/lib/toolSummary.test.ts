@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { diffStat, editedPaths, isEdit, runTime, startedTarget, toolFailed, toolKind, toolTarget, toolVerb } from './toolSummary';
+import { diffStat, editedPaths, isEdit, runTime, startedTarget, toolFailed, toolIntegration, toolKind, toolTarget, toolVerb } from './toolSummary';
 
 describe('tool summaries', () => {
 	it('counts the lines of an edit from its diff, or the counts a streaming edit reports', () => {
@@ -60,5 +60,24 @@ describe('tool summaries', () => {
 		expect(toolTarget('wait_session', { session: 's1', status: 'running' })).toBe('s1');
 		expect(toolVerb('present_files')).not.toBe('present_files');
 		expect(toolVerb('propose_schedule')).not.toBe('propose_schedule');
+	});
+
+	it('recognizes generate_image and MCP calls as integrations', () => {
+		expect(toolIntegration('generate_image', null)).toEqual({
+			id: 'lynshen-imagegen',
+			name: 'LynShen Imagegen',
+			action: 'Generate image'
+		});
+		expect(toolIntegration('generate_image', { integration: 'lynshen-imagegen' })).toEqual({
+			id: 'lynshen-imagegen',
+			name: 'LynShen Imagegen',
+			action: 'Generate image'
+		});
+		expect(toolIntegration('mcp__github__list_prs', null)).toEqual({
+			id: 'github',
+			name: 'Github',
+			action: 'List Prs'
+		});
+		expect(toolIntegration('bash', null)).toBeNull();
 	});
 });
